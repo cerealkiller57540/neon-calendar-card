@@ -25,6 +25,9 @@ Folded, the card shows what comes next and the next few days. A tap unfolds it i
   <img src="https://raw.githubusercontent.com/cerealkiller57540/neon-calendar-card/main/images/month.png" alt="Month view" width="400">
   <img src="https://raw.githubusercontent.com/cerealkiller57540/neon-calendar-card/main/images/add.png" alt="Adding an event in plain words, with a live preview of what will be created" width="400">
 </p>
+<p>
+  <img src="https://raw.githubusercontent.com/cerealkiller57540/neon-calendar-card/main/images/sources.png" alt="Unfolded agenda: a row of sources with the time fresh data was received and a reload button, birthdays from Life Events, bin days with an icon and a colour per bin type" width="720">
+</p>
 
 *The screenshots use demo calendars. The card follows your Home Assistant language: English, French or Swedish.*
 
@@ -37,7 +40,9 @@ Folded, the card shows what comes next and the next few days. A tap unfolds it i
 - **The `+` button** opens the full creation dialog (title, date, start, end, location, description), prefilled with what you typed.
 - **Event details**: tap an event to read it, edit it or delete it, including "this event" or "this and following" for recurring events, when the calendar allows it. Read-only calendars stay read-only.
 - **Tasks**: tick them off from the card; tasks with a due date appear on their day.
-- **Reminders** (optional): the card can write a tag such as `remind:30` in the event description, for your own reminder automation to read. Type `remind 30 min` or `no reminder` when adding.
+- **Reminders** (optional): the card can write a tag such as `remind:30` in the event description; type `remind 30 min` or `no reminder` when adding. The [reminder blueprint](#-reminder-blueprint) turns it into a notification.
+- **Sources at a glance**: unfolded, the card lists its calendars and lists. Each one shows when fresh data last arrived, a red warning when Home Assistant cannot read it, and a ⟳ button that asks a synced calendar (ICS, Google, CalDAV…) to reload now.
+- **Birthdays and bin days**: events from [Life Events](https://github.com/calebgab/ha-life-events) read as *🎂 Sarah · turns 40* or *💍 Tom · 12 years*; events from [Waste Collection Schedule](https://github.com/mampfes/hacs_waste_collection_schedule) get an icon and a colour per bin type (🗑 ♻ 📰 🍾 🍂…), guessed from the type name in English, French, German, Swedish or Dutch.
 - **Suggested slots** (optional): dashed, translucent blocks drawn from the hourly forecast (rain expected, a sunny window, morning frost) and from your habits (an event that came back at the same time 3 of the last 4 weeks). A click fills the add field; nothing is written until you confirm.
 - **Holidays**: calendars from the Holiday integration are detected and shown apart, muted and labelled *holiday*; they never count as a clash when you add an event, nor as a habit.
 - **Optional effects**: a halo that follows your home power use, an accent colour borrowed from the current event, a weather tint, film grain, background blur, and a stock ticker line.
@@ -79,7 +84,7 @@ weather_entity: weather.home        # optional: header weather, suggested slots
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `entities` | list | **required** | `calendar.*` and `todo.*` entities. Each item is an id, or `{ entity, name, color, holiday }` (`holiday: true/false` overrides the automatic detection) |
+| `entities` | list | **required** | `calendar.*` and `todo.*` entities. Each item is an id, or `{ entity, name, color, holiday, kind }` (`holiday: true/false` overrides the automatic detection; `kind: life` or `kind: waste` applies the birthday or bin-day look to a calendar from another integration) |
 | `title` | string | language default | Card title |
 | `default_view` | string | `week` | View when unfolded: `agenda`, `day`, `week`, `month` |
 | `expand` | string | `inline` | Unfold `inline` (in the card) or as a `popup` |
@@ -105,6 +110,20 @@ weather_entity: weather.home        # optional: header weather, suggested slots
 | `blur` | number | `0` | Background blur in px (0–20) |
 | `stock_entities` | list | — | Sensors with Yahoo Finance–style attributes (`regularMarketPrice`, `marketState`…), shown as a rotating ticker line |
 
+## 🔔 Reminder blueprint
+
+[![Open your Home Assistant instance and show the blueprint import dialog with this blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcerealkiller57540%2Fneon-calendar-card%2Fblob%2Fmain%2Fblueprints%2Fneon-calendar-reminders.yaml)
+
+[`blueprints/neon-calendar-reminders.yaml`](blueprints/neon-calendar-reminders.yaml) creates a reminder for each event of a calendar, as a persistent notification, dismissed when the event ends. Add extra actions in the blueprint, such as a phone notification.
+
+1. Import it with the button above, then create an automation from it and pick your calendar.
+2. In the card, set `reminder_tag` to the same word as the blueprint (`remind` by default), and `reminder_automation` to the automation you just created.
+3. Add `meeting friday 10am remind 30 min`: the card writes `remind:30` in the description, and the reminder comes 30 minutes before.
+
+Events without a tag use the default delay (15 minutes, 6 PM the day before for all-day events); set it to 0 to be reminded of tagged events only. Delays are rounded to the nearest step: 5, 15, 30, 60, 120, 360 or 1440 minutes.
+
+Home Assistant's calendar trigger reads the calendar only every 15 minutes, so an event added shortly before its reminder could be missed. The automation restarts itself after any `calendar.create_event`, update or delete service call (scripts, voice assistants), and the card restarts it after its own writes through `reminder_automation`: new events are seen at once.
+
 ## ❓ FAQ
 
 **Which languages are supported?** The card speaks English, French and Swedish, following your Home Assistant language; the editor is in English and French. The add field understands the three languages' day names and keywords, whatever the card language.
@@ -113,7 +132,9 @@ weather_entity: weather.home        # optional: header weather, suggested slots
 
 **Why can't I edit some events?** The card offers what the calendar integration allows. Some calendars accept deleting but not editing, and some are read-only: the dialog says so.
 
-**How do the reminders work?** The card does not send notifications itself. With `reminder_tag` set, it stores the reminder in the event description, where an automation with a calendar trigger can read it and notify you. `reminder_automation` restarts that automation after an event is created, because an event written by a card would otherwise only be seen at its next refresh.
+**How do the reminders work?** The card does not send notifications itself. With `reminder_tag` set, it stores the reminder in the event description, and the [reminder blueprint](#-reminder-blueprint) (or your own automation) reads it and notifies you. If an event's title changes between its reminder and its end, that one notification is not dismissed automatically: dismiss it by hand.
+
+**What does ⟳ do, and why not on every source?** It asks Home Assistant to reload that calendar or list now (`homeassistant.update_entity`), instead of waiting for the integration's own schedule (once a day for a Remote Calendar ICS). Calendars and lists stored inside Home Assistant (Local Calendar, Local To-do, Shopping List, Holiday) have nothing to reload, so they have no ⟳. If an integration ignores the request, the button stops spinning after 20 seconds and nothing changes. *Received HH:MM* is the time the card last got fresh data from Home Assistant, not a sync time reported by the integration: Home Assistant does not expose one.
 
 **Where do the habit suggestions come from?** From the past 4 weeks of your calendars, read once a day: an event with the same title, on the same weekday at about the same time, in at least 3 of those weeks.
 

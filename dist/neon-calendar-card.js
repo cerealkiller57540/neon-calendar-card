@@ -1,7 +1,7 @@
 /* neon-calendar-card — agenda néon pour Home Assistant (calendar.* + todo.*)
  * Compact dépliable (Semaine / Mois, dans la card ou en fenêtre), données par abonnements WebSocket.
  */
-const NCC_VERSION = '0.6.7';
+const NCC_VERSION = '0.7.2';
 
 const NCC_IS_IPAD = /iPad/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -41,7 +41,9 @@ const NCC_L10N = {
     sugg:'Suggestion', clickAdd:'✦ clic pour l’ajouter', gToday:'aujourd\'hui', gTomorrow:'demain', gTask:'tâche :',
     gWd:['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
     g:{ rain:'☂ pluie prévue', sun:'☀ fenêtre de soleil', frost:'❄ gel au matin', habit:t => '↻ habituellement : ' + t, seen:n => n + ' semaines sur 4' },
-    gq:{ sun:'lessive', frost:'dégivrer la voiture' } },
+    gq:{ sun:'lessive', frost:'dégivrer la voiture' },
+    yrs:(n, k) => n + ' ans', srcs:'Sources', recv:'reçu ', recvTip:'dernières données reçues de Home Assistant', resync:'Relire ', syncing:'relecture demandée…',
+    syncFail:' · lecture en échec', unav:'source indisponible dans Home Assistant', fetchFail:'Home Assistant n’a pas pu lire les événements', retry:'⟳ pour réessayer', local:'stocké dans Home Assistant, rien à synchroniser' },
   en:{ title:'AGENDA', tw:'4.6em', none:'Nothing planned', more:n => '+' + n + ' more',
     late:n => n + ' overdue task' + (n>1?'s':''), expand:'AGENDA · DAY · WEEK · MONTH', collapse:'COLLAPSE',
     week:'WEEK', month:'MONTH', allday:'all day', allDayL:'all day', close:'Close', open:'Expand the calendar',
@@ -60,7 +62,9 @@ const NCC_L10N = {
     sugg:'Suggestion', clickAdd:'✦ click to add it', gToday:'today', gTomorrow:'tomorrow', gTask:'task:',
     gWd:['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
     g:{ rain:'☂ rain expected', sun:'☀ sunny window', frost:'❄ morning frost', habit:t => '↻ usually: ' + t, seen:n => n + ' of the last 4 weeks' },
-    gq:{ sun:'laundry', frost:'defrost the car' } },
+    gq:{ sun:'laundry', frost:'defrost the car' },
+    yrs:(n, k) => k === 'b' ? 'turns ' + n : n + ' years', srcs:'Sources', recv:'received ', recvTip:'latest data received from Home Assistant', resync:'Reload ', syncing:'reload requested…',
+    syncFail:' · read failed', unav:'source unavailable in Home Assistant', fetchFail:'Home Assistant could not read the events', retry:'⟳ to retry', local:'stored in Home Assistant, nothing to sync' },
   sv:{ title:'KALENDER', tw:'4.2em', none:'Inga händelser', more:n => '+' + n + ' till',
     late:n => n + (n>1 ? ' försenade uppgifter' : ' försenad uppgift'), expand:'AGENDA · DAG · VECKA · MÅNAD', collapse:'FÄLL IHOP',
     week:'VECKA', month:'MÅNAD', allday:'heldag', allDayL:'hela dagen', close:'Stäng', open:'Visa kalendern',
@@ -79,7 +83,9 @@ const NCC_L10N = {
     sugg:'Förslag', clickAdd:'✦ klicka för att lägga till', gToday:'idag', gTomorrow:'i morgon', gTask:'uppgift:',
     gWd:['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'],
     g:{ rain:'☂ regn väntas', sun:'☀ soligt fönster', frost:'❄ frost på morgonen', habit:t => '↻ brukar: ' + t, seen:n => n + ' av de senaste 4 veckorna' },
-    gq:{ sun:'tvätt', frost:'skrapa bilen' } },
+    gq:{ sun:'tvätt', frost:'skrapa bilen' },
+    yrs:(n, k) => k === 'b' ? 'fyller ' + n : n + ' år', srcs:'Källor', recv:'mottaget ', recvTip:'senaste data från Home Assistant', resync:'Läs om ', syncing:'omläsning begärd…',
+    syncFail:' · läsning misslyckades', unav:'källan är otillgänglig i Home Assistant', fetchFail:'Home Assistant kunde inte läsa händelserna', retry:'⟳ för att försöka igen', local:'lagrad i Home Assistant, inget att synka' },
 };
 
 // clé de comparaison : minuscules, sans accents ni ponctuation
@@ -324,6 +330,24 @@ const NCC_CSS_COMP = `
 .cp-late i{ width:6px; height:6px; border-radius:50%; background:rgb(var(--ncc-amb)); box-shadow:0 0 6px rgb(var(--ncc-amb));
   animation:blip 2.2s ease-in-out infinite; animation-delay:var(--ph0); }
 .cp-err{ font-size:10.5px; color:rgb(var(--ncc-red)); padding:0 2px; }
+.nc-srcs{ display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 6px; }
+.src{ display:inline-flex; align-items:center; gap:6px; font-size:10.5px; padding:3px 8px; max-width:100%; box-sizing:border-box;
+  border-radius:999px; border:1px solid rgba(var(--c),.45); background:rgba(var(--c),.08); color:var(--page-fg); user-select:none; }
+.src i{ flex:none; width:7px; height:7px; border-radius:50%; background:rgb(var(--c)); box-shadow:0 0 6px rgb(var(--c)); }
+.src .sn{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.src em{ font-style:normal; font-size:9px; color:var(--note); white-space:nowrap; }
+.src .ro{ font:700 8px var(--f-disp); letter-spacing:.06em; padding:1px 4px; border-radius:4px; border:1px solid var(--hair); color:var(--note); }
+.src .rf{ border:0; background:none; color:rgb(var(--ncc-amb)); cursor:pointer; padding:0 0 0 2px; font-size:12px; line-height:1; }
+.src .rf:disabled{ cursor:default; }
+.src.syncing .rf{ animation:sp .8s linear infinite; }
+.src.syncing i{ animation:blip .5s steps(2) infinite; }
+.src.syncing em{ display:inline-block; animation:wake .9s ease-in-out; }
+.src.err{ border-color:rgba(var(--ncc-red),.7); }
+.src.err::after{ content:""; flex:none; width:0; height:0; margin-left:2px;
+  border-left:5px solid transparent; border-right:5px solid transparent; border-bottom:8px solid rgb(var(--ncc-red));
+  filter:drop-shadow(0 0 3px rgb(var(--ncc-red))); animation:blip 1.8s ease-in-out infinite; animation-delay:var(--ph0); }
+@keyframes sp{ to{ transform:rotate(360deg); } }
+@keyframes wake{ 40%{ transform:translateX(-5px); opacity:.3; } }
 .cdays{ display:flex; flex-direction:column; }
 .cd-day{ display:grid; grid-template-columns:42px minmax(0,1fr) auto; gap:10px; align-items:start; padding:7px 2px; }
 .cd-day + .cd-day{ border-top:1px solid var(--hair); }
@@ -468,12 +492,43 @@ const NCC_CSS_OV = `
 #ntip .h + .l{ color:var(--page-fg); font-weight:500; }
 `;
 
+// Waste Collection Schedule ne met que le type de collecte dans le titre (langue de la source, ou alias) :
+// icône et couleur se devinent par mots-clés, l'ordre compte (« Altglas » avant « Alt- »)
+const NCC_WASTE = [
+  [/glas|verre|vidrio|vetro/i, '🍾', 'var(--ncc-grn)'],
+  [/papier|paper|papper|carton|cardboard|kartong|karton|journa|zeitung|tidning/i, '📰', 'var(--ncc-cy)'],
+  [/bio|organ|compost|garden|jardin|vert|grün|grön|gft|food|matavfall|garten|végét|leaf|feuill/i, '🍂', 'var(--ncc-grn)'],
+  [/recycl|emballage|packag|plast|gelb|jaune|yellow|wertstoff|verpack|förpack|pmd|recyc|tri\b|sélect/i, '♻', 'var(--ncc-amb)'],
+  [/bulky|encombr|sperr|grovavfall|grof/i, '🛋', 'var(--ncc-uv)'],
+  [/hazard|toxi|schadstoff|farlig|chemi|dangereu/i, '☣', 'var(--ncc-red)'],
+  [/rest|residu|general|household|ménag|menag|ordure|hushåll|hushall|trash|garbage|refuse|landfill|müll|mull|grijs|black/i, '🗑', 'var(--ncc-uv)'],
+];
+// titre qui commence déjà par un pictogramme : on n'en ajoute pas.
+// Construite à l'exécution : une syntaxe \p{} inconnue du navigateur ferait échouer le chargement de toute la card
+const NCC_PICTO = (() => {
+  try { return new RegExp('^\\p{Extended_Pictographic}', 'u'); }
+  catch (e) { return /^(?:[\uD83C-\uD83E][\uDC00-\uDFFF]|[☀-➿])/; }
+})();
+function nccWaste(t){
+  const m = NCC_WASTE.find(w => w[0].test(t));
+  if (m) return { i:m[1], c:m[2] };
+  let h = 0; for (const ch of t) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return { i:'🗑', c:NCC_PAL[h % NCC_PAL.length] };
+}
+// Life Events écrit « Sarah's Birthday (40) » / « Sarah's Anniversary (12) » / « Sarah's <libellé> » (en anglais, en dur)
+function nccLife(t){
+  const m = /^(.+?)['’]s (.+?)(?: \((\d+)\))?$/.exec(t);
+  if (!m) return null;
+  const k = /^birthday$/i.test(m[2]) ? 'b' : /^anniversary$/i.test(m[2]) ? 'a' : 'c';
+  return { name:m[1], label:m[2], n:m[3] ? Number(m[3]) : null, k };
+}
+
 class NeonCalendarCard extends HTMLElement {
   constructor(){
     super();
     this.attachShadow({ mode:'open' });
     this._t0 = performance.now();
-    this._ev = {}; this._todo = {}; this._err = {}; this._fc = null;
+    this._ev = {}; this._todo = {}; this._err = {}; this._fc = null; this._rx = {}; this._sync = {};
     this._subs = {}; this._colors = {};
     this._cp = { open:false, view:'week', born:-1e9 };
     this._jd = null; this._fmt = new Map();
@@ -527,7 +582,7 @@ class NeonCalendarCard extends HTMLElement {
     if (c.expand !== 'popup') c.expand = 'inline';
     this._config = c;
     if (keep) this._subs = keep;
-    else { this._ev = {}; this._todo = {}; this._err = {}; this._fc = null; this._fch = null; this._hab = null; this._habKey = ''; this._colors = {}; this._colorsAsked = false; }
+    else { this._ev = {}; this._todo = {}; this._err = {}; this._rx = {}; this._fc = null; this._fch = null; this._hab = null; this._habKey = ''; this._colors = {}; this._colorsAsked = false; }
     this._cp.open = false;
     const VW = ['agenda', 'day', 'week', 'month'];
     let sv = null;
@@ -547,7 +602,9 @@ class NeonCalendarCard extends HTMLElement {
     if (!this._rendered) this._build();
     if (!this._started) { if (this.isConnected) this._start(); return; }
     const lang = l => l && l.locale ? l.locale.language + '|' + l.locale.time_format + '|' + l.locale.first_weekday : '';
-    if (!prev || lang(prev) !== lang(h) || this._watch().some(id => prev.states[id] !== h.states[id])) this._schedule();
+    if (!prev || lang(prev) !== lang(h) || this._watch().some(id => prev.states[id] !== h.states[id])
+      // source qui tombe ou revient : la pastille doit le montrer sans attendre le tic de 30 s
+      || this._config.entities.some(x => { const a = prev.states[x.entity], b = h.states[x.entity]; return (a && a.state === 'unavailable') !== (b && b.state === 'unavailable'); })) this._schedule();
   }
 
   connectedCallback(){
@@ -568,6 +625,7 @@ class NeonCalendarCard extends HTMLElement {
     this._started = false;
     if (this._tick) { clearInterval(this._tick); this._tick = null; }
     if (this._tkT) { clearInterval(this._tkT); this._tkT = null; }
+    Object.values(this._sync || {}).forEach(clearTimeout); this._sync = {};
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
     if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
     if (this._escH) { document.removeEventListener('keydown', this._escH); this._escH = null; }
@@ -606,6 +664,43 @@ class NeonCalendarCard extends HTMLElement {
     }
     this._schedule();
   }
+  // n > 1 : le premier message d'un abonnement n'est que la lecture initiale, pas une relecture de la source
+  _got(id, s){
+    s.n++;
+    if (s.n > 1) this._rx[id] = Date.now();
+    if (this._sync[id]) { clearTimeout(this._sync[id]); delete this._sync[id]; }
+    this._schedule();
+  }
+  // source qui se relit depuis l'extérieur (ICS, Google, CalDAV…) ; les stockages locaux de HA n'ont rien à relire
+  _isNet(id){
+    const e = this._hass && this._hass.entities && this._hass.entities[id];
+    return !!(e && e.platform) && !['local_calendar', 'local_todo', 'holiday', 'shopping_list'].includes(e.platform);
+  }
+  // update_entity relance le coordinateur de l'intégration ; la fin de la relecture se voit au message suivant de l'abonnement
+  _resync(id){
+    if (this._sync[id] || !this._hass) return;
+    this._sync[id] = setTimeout(() => { delete this._sync[id]; this._schedule(); }, 20000);
+    this._hass.callService('homeassistant', 'update_entity', { entity_id:id })
+      .catch(err => { clearTimeout(this._sync[id]); delete this._sync[id]; this._err[id] = (err && err.message) || 'erreur'; this._schedule(); });
+    this._schedule();
+  }
+  _srcsHTML(M){
+    const L = M.L, h = this._hass;
+    return '<div class="nc-srcs" aria-label="' + nccEsc(L.srcs) + '">' + this._config.entities.map(x => {
+      const id = x.entity, cal = M.cals[id], st = h.states[id], net = this._isNet(id), sy = !!this._sync[id];
+      const raw = this._err[id], err = raw ? (raw === '§fetch' ? L.fetchFail : raw) : st && st.state === 'unavailable' ? L.unav : '';
+      const rx = this._rx[id] ? L.recv + this._fIT(new Date(this._rx[id])) : '';
+      const tip = err ? cal.name + L.syncFail + '|' + err + (rx ? '|' + rx : '') + (net ? '|' + L.retry : '')
+        : sy ? cal.name + '|' + L.syncing : rx ? cal.name + '|' + L.recvTip + ' : ' + this._fIT(new Date(this._rx[id])) : net ? '' : cal.name + '|' + L.local;
+      const plat = h.entities && h.entities[id] && h.entities[id].platform;
+      return '<span class="src' + (err ? ' err' : '') + (sy ? ' syncing' : '') + '" style="--c:' + cal.c + '"' +
+        (tip ? ' data-tipc="' + (err ? '--ncc-red' : '--ncc-cy') + '" data-tip="' + nccEsc(tip) + '"' : '') + '>' +
+        '<i></i><span class="sn">' + nccEsc(cal.name) + '</span>' + (plat === 'remote_calendar' ? '<span class="ro">ICS</span>' : '') +
+        (rx ? '<em>' + nccEsc(rx) + '</em>' : '') +
+        (net ? '<button type="button" class="rf" data-rf="' + nccEsc(id) + '"' + (sy ? ' disabled' : '') + ' aria-label="' + nccEsc(L.resync + cal.name) + '">⟳</button>' : '') +
+        '</span>';
+    }).join('') + '</div>';
+  }
   _unsub(s){ if (s && s.p) s.p.then(u => { try { if (typeof u === 'function') u(); } catch (e) {} }).catch(() => {}); }
 
   /* ── données : un abonnement par calendrier et par fenêtre affichée ── */
@@ -632,15 +727,20 @@ class NeonCalendarCard extends HTMLElement {
       if (id.startsWith('calendar.')) {
         if (cur && cur.key === key) return;
         if (cur) this._unsub(cur);
-        const s = { key };
+        const s = { key, n:0 };
         s.p = conn.subscribeMessage(m => {
-          if (m && Array.isArray(m.events)) { this._ev[id] = m.events.map(ev => this._norm(ev, id)).filter(Boolean); delete this._err[id]; this._schedule(); }
+          if (!m || !('events' in m)) return;
+          // events:null = HA n'a pas pu relire le calendrier (entity.py _async_update_listeners) : on garde les
+          // dernières données mais la source passe en erreur, sinon elle paraîtrait à jour
+          if (Array.isArray(m.events)) { this._ev[id] = m.events.map(ev => this._norm(ev, id)).filter(Boolean); delete this._err[id]; }
+          else this._err[id] = '§fetch';
+          this._got(id, s);
         }, { type:'calendar/event/subscribe', entity_id:id, start:ws.toISOString(), end:we.toISOString() });
         s.p.catch(err => { this._err[id] = (err && (err.message || err.code)) || 'erreur'; this._schedule(); });
         this._subs[id] = s;
       } else if (!cur) {
-        const s = {};
-        s.p = conn.subscribeMessage(m => { if (m && Array.isArray(m.items)) { this._todo[id] = m.items; this._schedule(); } },
+        const s = { n:0 };
+        s.p = conn.subscribeMessage(m => { if (m && Array.isArray(m.items)) { this._todo[id] = m.items; delete this._err[id]; this._got(id, s); } },
           { type:'todo/item/subscribe', entity_id:id });
         s.p.catch(err => { this._err[id] = (err && (err.message || err.code)) || 'erreur'; this._schedule(); });
         this._subs[id] = s;
@@ -704,6 +804,29 @@ class NeonCalendarCard extends HTMLElement {
   }
   _num(v){ const n = Number(v); return isFinite(n) ? new Intl.NumberFormat(this._lang(), { maximumFractionDigits:1 }).format(n) : v; }
   _fIT(d){ return this._fI(d, { hour:'numeric', minute:'2-digit' }); }
+  // rendu spécial selon l'intégration source ; `kind` par entité pour une autre intégration
+  _kind(x){
+    if (x.kind === 'life' || x.kind === 'waste') return x.kind;
+    const e = this._hass && this._hass.entities && this._hass.entities[x.entity], p = e && e.platform;
+    return p === 'life_events' ? 'life' : p === 'waste_collection_schedule' ? 'waste' : '';
+  }
+  // t = titre affiché, t0 = titre réel (fenêtre d'événement, écriture)
+  _dress(e, kind, fixed, L){
+    e.t0 = e.t;
+    if (kind === 'waste') {
+      const w = nccWaste(e.t);
+      if (!NCC_PICTO.test(e.t)) e.t = w.i + ' ' + e.t;
+      if (!fixed) e.c = w.c;
+      e.kind = 'waste';
+    } else if (kind === 'life') {
+      const l = nccLife(e.t);
+      if (l) {
+        e.t = (l.k === 'b' ? '🎂 ' : l.k === 'a' ? '💍 ' : '✦ ') + l.name + (l.k === 'c' ? ' · ' + l.label : '') + (l.n ? ' · ' + L.yrs(l.n, l.k) : '');
+        e.kind = 'life';
+      }
+    }
+    return e;
+  }
   _isHol(x){
     if (x.holiday != null) return !!x.holiday;
     const e = this._hass && this._hass.entities && this._hass.entities[x.entity];
@@ -717,7 +840,10 @@ class NeonCalendarCard extends HTMLElement {
       const hol = x.entity.startsWith('calendar.') && this._isHol(x);
       const c = nccColor(x.color) || (hol ? 'var(--ncc-dis)' : this._colors[x.entity] || NCC_PAL[i % NCC_PAL.length]);
       cals[x.entity] = { name:x.name || (st && st.attributes.friendly_name) || x.entity, c, hol };
-      if (x.entity.startsWith('calendar.')) (this._ev[x.entity] || []).forEach(e => events.push(Object.assign({ c, hol }, e)));
+      if (x.entity.startsWith('calendar.')) {
+        const kind = this._kind(x);
+        (this._ev[x.entity] || []).forEach(e => events.push(this._dress(Object.assign({ c, hol }, e), kind, !!x.color, L)));
+      }
       else (this._todo[x.entity] || []).forEach(t => {
         const due = t.due ? nccParse(t.due) : null;
         tasks.push({ ent:x.entity, uid:t.uid, t:t.summary || '—', due:due ? nccDay(due.d) : null, done:t.status === 'completed', c });
@@ -1197,7 +1323,7 @@ class NeonCalendarCard extends HTMLElement {
     const L = M.L;
     return '<div class="cp-head"><span class="nc-title">' + this._title(M) + '</span><span class="d">' + nccEsc(this._fI(M.now, { weekday:'long', day:'numeric', month:'long' })) + '</span>' +
       '<span class="nc-views">' + [['agenda', L.views[0]], ['day', L.views[1]], ['week', L.views[2]], ['month', L.views[3]]].map(([v, n]) => '<b data-cpv="' + v + '"' + (this._cp.view === v ? ' class="on"' : '') + '>' + n + '</b>').join('') + '</span>' +
-      '<button type="button" class="cp-x" data-cp="close" aria-label="' + nccEsc(L.close) + '">' + (pop ? '✕' : '▴') + '</button></div>' + this._addHTML();
+      '<button type="button" class="cp-x" data-cp="close" aria-label="' + nccEsc(L.close) + '">' + (pop ? '✕' : '▴') + '</button></div>' + this._addHTML() + this._srcsHTML(M);
   }
   _xpBody(M){
     const a = performance.now() - this._cp.born;
@@ -1213,11 +1339,11 @@ class NeonCalendarCard extends HTMLElement {
   }
   _errHTML(M){
     const bad = Object.keys(this._err);
-    return bad.length ? '<div class="cp-err">⚠ ' + bad.map(id => nccEsc((M.cals[id] ? M.cals[id].name : id) + ' : ' + this._err[id])).join(' · ') + '</div>' : '';
+    return bad.length ? '<div class="cp-err">⚠ ' + bad.map(id => nccEsc((M.cals[id] ? M.cals[id].name : id) + ' : ' + (this._err[id] === '§fetch' ? M.L.fetchFail : this._err[id]))).join(' · ') + '</div>' : '';
   }
   _cardHTML(M){
     const L = M.L, open = this._cp.open && M.P.expand === 'inline', vars = this._vars(M);
-    if (open) return '<div class="nc cpt open' + this._fx(M) + '" style="' + vars + '">' + this._xpHead(M, false) + this._nowHTML(M, this._w) + this._errHTML(M) +
+    if (open) return '<div class="nc cpt open' + this._fx(M) + '" style="' + vars + '">' + this._xpHead(M, false) + this._nowHTML(M, this._w) +
       this._xpBody(M) + '<div class="cp-more" data-cp="close">▴ ' + L.collapse + '</div></div>';
     let h = '<div class="nc cpt' + this._fx(M) + '" style="' + vars + '" data-cp="open" role="button" tabindex="0" aria-expanded="false" aria-label="' + nccEsc(L.open) + '">' +
       '<div class="cp-head"><span class="nc-title">' + this._title(M) + '</span><span class="d">' + nccEsc(this._fI(M.now, { weekday:'long', day:'numeric', month:'long' })) + '</span>' +
@@ -1337,7 +1463,7 @@ class NeonCalendarCard extends HTMLElement {
         : e.allDay ? '<span class="evd-ad">' + nccEsc(L.allDayL) + '</span>' : '') + '</div>';
     const sc = (cp.upd || cp.del) && e.rid, b = busy ? ' disabled' : '';
     return '<div class="evd-bg" data-evd="bg"></div><div class="evd" role="dialog" aria-modal="true" aria-label="' + nccEsc(create ? L.newEv : L.evdA) + '" style="--c:' + e.c + '">' +
-      '<div class="evd-h"><input class="evd-t" id="evd-t" value="' + nccEsc(e.t) + '"' + dis + (create ? ' placeholder="' + nccEsc(L.newEv) + '"' : '') + ' aria-label="' + nccEsc(L.titleL) + '">' +
+      '<div class="evd-h"><input class="evd-t" id="evd-t" value="' + nccEsc(e.t0 != null ? e.t0 : e.t) + '"' + dis + (create ? ' placeholder="' + nccEsc(L.newEv) + '"' : '') + ' aria-label="' + nccEsc(L.titleL) + '">' +
       '<button type="button" class="cp-x" data-evd="close" aria-label="' + nccEsc(L.close) + '">✕</button></div>' +
       '<div class="evd-r"><i>◷</i>' + when + '</div>' +
       (e.rrule ? '<div class="evd-r"><i>↻</i><span>' + nccEsc(this._rrText(e, L)) + '</span></div>' : '') +
@@ -1452,7 +1578,7 @@ class NeonCalendarCard extends HTMLElement {
       if (en <= s) en = new Date(s.getTime() + 60 * NCC_MIN);
       data = { dtstart:loc(s), dtend:loc(en) };
     }
-    data.summary = q('evd-t').value.trim() || e.t;
+    data.summary = q('evd-t').value.trim() || (e.t0 != null ? e.t0 : e.t);
     if (!data.summary) { ev.err = this._L().needT; this._evdRefresh(); q('evd-t').focus(); return; }
     const l = q('evd-l'), x = q('evd-x');
     if (l && (l.value.trim() || e.loc)) data.location = l.value.trim();
@@ -1481,6 +1607,8 @@ class NeonCalendarCard extends HTMLElement {
     if (open && this._config.expand === 'popup' && this._popEl) { const x = this._popEl.querySelector('.cp-x'); if (x) x.focus(); }
   }
   _onClick(e){
+    const rf = e.target.closest('[data-rf]');
+    if (rf) { e.stopPropagation(); this._resync(rf.dataset.rf); return; }
     if (e.target.closest('[data-add]')) { e.stopPropagation(); this._commitAdd(); return; }
     const nb = e.target.closest('[data-new]');
     if (nb) { e.stopPropagation(); this._newEvd(nb); return; }

@@ -1,0 +1,197 @@
+blueprint:
+  name: Neon Calendar Card – event reminders
+  description: >
+    Reminder for each event of a calendar, as a persistent notification (and any extra actions
+    you add, such as a phone notification).
+
+
+    **Delay per event**: a tag such as `remind:30` in the event description (minutes). The
+    Neon Calendar Card writes it when `reminder_tag` is set and you type "remind 30 min" while
+    adding an event. The value is rounded to the nearest step: 5, 15, 30, 60, 120, 360 or 1440
+    minutes. `remind:0` means no reminder for that event.
+
+
+    **Without a tag**: the default delays below. Set them to 0 to be reminded only of tagged
+    events.
+
+
+    The notification is dismissed when the event ends.
+
+
+    **New events are seen at once**: Home Assistant's calendar trigger only reads the calendar
+    every 15 minutes. This automation restarts itself after any `calendar.create_event`, update
+    or delete service call (scripts, assistants), and the card restarts it after its own writes
+    when you set `reminder_automation` to this automation.
+  domain: automation
+  source_url: https://github.com/cerealkiller57540/neon-calendar-card/blob/main/blueprints/neon-calendar-reminders.yaml
+  input:
+    calendar:
+      name: Calendar
+      selector:
+        entity:
+          domain: calendar
+    tag:
+      name: Reminder tag
+      description: Same word as the card's `reminder_tag` option.
+      default: remind
+      selector:
+        text:
+    default_minutes:
+      name: Default reminder (minutes)
+      description: >
+        For events without a tag. Keep it equal to the card's `reminder_default` (15 by default):
+        the card only writes a tag when the delay differs from it. 0 = no reminder.
+      default: 15
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    all_day_minutes:
+      name: Default reminder for all-day events (minutes)
+      description: Before midnight of the day; 360 = 6 PM the day before. 0 = no reminder.
+      default: 360
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    date_format:
+      name: Date format
+      description: strftime format of the day in the message.
+      default: "%a %d %b"
+      selector:
+        text:
+    persistent:
+      name: Persistent notification
+      default: true
+      selector:
+        boolean:
+    extra_actions:
+      name: Extra actions
+      description: >
+        Run at reminder time, e.g. a phone notification. Variables: `event` (summary, start, end,
+        all_day, location, description), `minutes`, `message`.
+      default: []
+      selector:
+        action:
+
+mode: queued
+max: 50
+
+triggers:
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-0:05:00"
+    id: "5"
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-0:15:00"
+    id: "15"
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-0:30:00"
+    id: "30"
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-1:00:00"
+    id: "60"
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-2:00:00"
+    id: "120"
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-6:00:00"
+    id: "360"
+  - trigger: calendar
+    event: start
+    entity_id: !input calendar
+    offset: "-24:00:00"
+    id: "1440"
+  - trigger: calendar
+    event: end
+    entity_id: !input calendar
+    offset: "0:00:00"
+    id: end
+  # events written by a service call: restart so the calendar trigger reads them now
+  - trigger: event
+    event_type: call_service
+    event_data:
+      domain: calendar
+    id: rearm
+
+variables:
+  cal: !input calendar
+  tag: !input tag
+  default_minutes: !input default_minutes
+  all_day_minutes: !input all_day_minutes
+  date_format: !input date_format
+  persistent: !input persistent
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: >
+              {{ trigger.id == 'rearm'
+                 and trigger.event.data.service in ['create_event', 'update_event', 'delete_event'] }}
+        sequence:
+          # let the integration store the event first
+          - delay: 3
+          - action: automation.turn_off
+            target:
+              entity_id: "{{ this.entity_id }}"
+            data:
+              stop_actions: false
+          - action: automation.turn_on
+            target:
+              entity_id: "{{ this.entity_id }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.id == 'end' }}"
+        sequence:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: >
+                {% set ev = trigger.calendar_event %}
+                ncc_{{ (cal ~ '_' ~ ev.start ~ '_' ~ ev.summary) | slugify }}
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.platform == 'calendar' and trigger.id != 'end' }}"
+        sequence:
+          - variables:
+              event: "{{ trigger.calendar_event }}"
+              notification_id: "ncc_{{ (cal ~ '_' ~ event.start ~ '_' ~ event.summary) | slugify }}"
+              minutes: >
+                {% set f = (event.description or '') | regex_findall(tag ~ '\s*:\s*(\d+)', ignorecase=True) if tag else [] %}
+                {% set n = (f[0] | int) if f else (all_day_minutes if event.all_day else default_minutes) | int %}
+                {% if n == 0 %}0{% else %}
+                {% set ns = namespace(b = 15, d = 999999) %}
+                {% for a in [5, 15, 30, 60, 120, 360, 1440] %}
+                {% if (a - n) | abs < ns.d %}{% set ns.b = a %}{% set ns.d = (a - n) | abs %}{% endif %}
+                {% endfor %}{{ ns.b }}{% endif %}
+              message: >
+                {% if event.all_day %}{% set d = as_datetime(event.start ~ 'T00:00:00') | as_local %}{{ d.strftime(date_format) }}
+                {%- else %}{% set d = as_datetime(event.start) | as_local %}{% set e = as_datetime(event.end) | as_local %}{{ d.strftime(date_format) }} · {{ d.strftime('%H:%M') }}–{{ e.strftime('%H:%M') }}
+                {%- endif %}{% if event.location %} · 📍 {{ event.location }}{% endif %}
+          - condition: template
+            value_template: "{{ minutes | int > 0 and minutes | int == trigger.id | int }}"
+          - if:
+              - condition: template
+                value_template: "{{ persistent }}"
+            then:
+              - action: persistent_notification.create
+                data:
+                  notification_id: "{{ notification_id }}"
+                  title: "📅 {{ event.summary }}"
+                  message: "{{ message }}"
+          - sequence: !input extra_actions
