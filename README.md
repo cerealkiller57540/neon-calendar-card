@@ -89,6 +89,7 @@ weather_entity: weather.home        # optional: header weather, suggested slots
 | `default_view` | string | `week` | View when unfolded: `agenda`, `day`, `week`, `month` |
 | `expand` | string | `inline` | Unfold `inline` (in the card) or as a `popup` |
 | `remember_view` | bool | `true` | Remember the last view and whether the card was unfolded, per device |
+| `show_next` | bool | `true` | Show the next event in the "now" banner. It is always hidden while an event is ongoing; `false` hides it everywhere |
 | `compact_days` | number | `3` | Days shown in the compact view (1–7) |
 | `compact_max` | number | `3` | Maximum rows per day in the compact view (1–10) |
 | `weather_entity` | string | — | `weather.*` entity for the header and the weather-based suggested slots |

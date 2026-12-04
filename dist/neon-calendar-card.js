@@ -1,7 +1,7 @@
 /* neon-calendar-card — agenda néon pour Home Assistant (calendar.* + todo.*)
  * Compact dépliable (Semaine / Mois, dans la card ou en fenêtre), données par abonnements WebSocket.
  */
-const NCC_VERSION = '0.7.2';
+const NCC_VERSION = '0.7.3';
 
 const NCC_IS_IPAD = /iPad/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -70,7 +70,7 @@ const NCC_L10N = {
     week:'VECKA', month:'MÅNAD', allday:'heldag', allDayL:'hela dagen', close:'Stäng', open:'Visa kalendern',
     mk:{ open:'BÖRSEN ÖPPEN', pre:'FÖRHANDEL', shut:'BÖRSEN STÄNGD' }, mst:{ open:'börsen öppen', pre:'förhandel', shut:'börsen stängd' },
     since:'mot stängning', div:'Utdelning', yr:' /år', pw:'Husets effekt',
-    lbAll:'HELDAG', lbNow:'PÅGÅR', lbNext:'SEDAN', next:'Sedan ', inW:'om ', left:n => ' · ' + n + ' min kvar',
+    lbAll:'HELDAG', lbNow:'PÅGÅR', lbNext:'NÄSTA', next:'Nästa ', inW:'om ', left:n => ' · ' + n + ' min kvar',
     task:'Uppgift', doneL:'✓ klar', dueDay:'ska göras den dagen', holiday:'helgdag', dU:' d', loading:'Laddar…',
     views:['AGENDA','DAG','VECKA','MÅNAD'], overdue:'Försenade', pastDue:n => n + ' d efter förfallodag', todo:'att göra',
     noDate:'Utan datum', todayL:'Idag', tomorrow:'I morgon',
@@ -870,7 +870,8 @@ class NeonCalendarCard extends HTMLElement {
     const { now, L } = M;
     const vis = M.events.filter(e => !e.allDay);
     const cur = vis.filter(e => e.s <= now && e.e > now).sort((a, b) => b.s - a.s)[0];
-    const nxt = vis.filter(e => e.s > now).sort((a, b) => a.s - b.s)[0];
+    // pendant un événement en cours, « ensuite » ferait doublon : masqué ; show_next:false le coupe partout
+    const nxt = cur || M.P.show_next === false ? null : vis.filter(e => e.s > now).sort((a, b) => a.s - b.s)[0];
     const days = M.events.filter(e => e.allDay && e.s <= now && e.e > now);
     const tk = this._tkHTML(M, w);
     let hx = '', wxv = '';
@@ -1833,7 +1834,7 @@ class NeonCalendarCard extends HTMLElement {
 const NCC_ED_TXT = {
   fr: { ents:'Calendriers et listes', add:'+ Ajouter une entité', ent:'Entité', name:'Nom', color:'Couleur', auto:'auto (couleur HA)',
     hol:'Jours fériés', holA:'auto', holY:'oui', holN:'non', up:'Monter', down:'Descendre', edit:'Modifier', del:'Retirer',
-    title:'Titre', gDisp:'Affichage', expand:'Dépliage', inline:'dans la card', popup:'fenêtre', view:'Vue au dépliage', rview:'Retenir la dernière vue et le dépliage',
+    title:'Titre', gDisp:'Affichage', expand:'Dépliage', inline:'dans la card', popup:'fenêtre', view:'Vue au dépliage', rview:'Retenir la dernière vue et le dépliage', snext:'Afficher le prochain événement (masqué pendant un événement en cours)',
     views:['Agenda', 'Jour', 'Semaine', 'Mois'], cdays:'Jours en compact', cmax:'Lignes max par jour', wx:'Météo (weather.*)',
     qa:'Champ d’ajout rapide', gAdd:'Ajout rapide et rappels', dcal:'Calendrier par défaut', dtodo:'Liste par défaut',
     rtag:'Balise de rappel (ex. rappel)', rdef:'Rappel par défaut (min)', raut:'Automatisation de rappel à relancer',
@@ -1845,7 +1846,7 @@ const NCC_ED_TXT = {
     gStk:'Bandeau bourse', stk:'Capteurs boursiers (Yahoo Finance ou tout sensor.*)', stkAdd:'+ capteur' },
   en: { ents:'Calendars and lists', add:'+ Add entity', ent:'Entity', name:'Name', color:'Color', auto:'auto (HA color)',
     hol:'Holidays', holA:'auto', holY:'yes', holN:'no', up:'Move up', down:'Move down', edit:'Edit', del:'Remove',
-    title:'Title', gDisp:'Display', expand:'Expand', inline:'in card', popup:'popup', view:'View when expanded', rview:'Remember the last view and whether it was unfolded',
+    title:'Title', gDisp:'Display', expand:'Expand', inline:'in card', popup:'popup', view:'View when expanded', rview:'Remember the last view and whether it was unfolded', snext:'Show the next event (hidden while an event is ongoing)',
     views:['Agenda', 'Day', 'Week', 'Month'], cdays:'Days in compact', cmax:'Max rows per day', wx:'Weather (weather.*)',
     qa:'Quick add field', gAdd:'Quick add and reminders', dcal:'Default calendar', dtodo:'Default list',
     rtag:'Reminder tag (e.g. remind)', rdef:'Default reminder (min)', raut:'Reminder automation to restart',
@@ -1884,7 +1885,7 @@ class NeonCalendarCardEditor extends HTMLElement {
     this.dispatchEvent(new CustomEvent('config-changed', { detail:{ config:c }, bubbles:true, composed:true }));
   }
   _set(k, v){
-    if (v === '' || v == null || (k in NCC_DEF && v === NCC_DEF[k]) || ((k === 'quick_add' || k === 'remember_view') && v === true)) delete this._config[k];
+    if (v === '' || v == null || (k in NCC_DEF && v === NCC_DEF[k]) || ((k === 'quick_add' || k === 'remember_view' || k === 'show_next') && v === true)) delete this._config[k];
     else this._config[k] = v;
     this._emit();
   }
@@ -1927,6 +1928,7 @@ class NeonCalendarCardEditor extends HTMLElement {
         sel('default_view', T.view, ['agenda', 'day', 'week', 'month'].map((v, i) => [v, T.views[i]])) +
         fld('remember_view', T.rview, '<input type="checkbox" data-k="remember_view">') +
         num('compact_days', T.cdays, 1, 7, NCC_DEF.compact_days) + num('compact_max', T.cmax, 1, 10, NCC_DEF.compact_max) +
+        fld('show_next', T.snext, '<input type="checkbox" data-k="show_next">') +
         txt('weather_entity', T.wx, 'wx') +
         fld('quick_add', T.qa, '<input type="checkbox" data-k="quick_add">')) +
       grp(T.gAdd, txt('default_calendar', T.dcal, 'cal') + txt('default_todo', T.dtodo, 'todo') +
