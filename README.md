@@ -40,7 +40,7 @@ Folded, the card shows what comes next and the next few days. A tap unfolds it i
 - **The `+` button** opens the full creation dialog (title, date, start, end, location, description), prefilled with what you typed.
 - **Event details**: tap an event to read it, edit it or delete it, including "this event" or "this and following" for recurring events, when the calendar allows it. Read-only calendars stay read-only.
 - **Tasks**: tick them off from the card; tasks with a due date appear on their day.
-- **Reminders** (optional): the card can write a tag such as `remind:30` in the event description; type `remind 30 min` or `no reminder` when adding. The [reminder blueprint](#-reminder-blueprint) turns it into a notification.
+- **Reminders** (optional): open an event and pick its reminders (15 min, 30 min, 1 h, 2 h, the day before at 6 PM, or none), with the [reminder script](#-per-event-reminders); the card shows when they will come. When adding, type `remind 30 min` or `no reminder`. The simpler [reminder blueprint](#-reminder-blueprint-tags-only) reads only that tag.
 - **Sources at a glance**: unfolded, the card lists its calendars and lists. Each one shows when fresh data last arrived, a red warning when Home Assistant cannot read it, and a ⟳ button that asks a synced calendar (ICS, Google, CalDAV…) to reload now.
 - **Birthdays and bin days**: events from [Life Events](https://github.com/calebgab/ha-life-events) read as *🎂 Sarah · turns 40* or *💍 Tom · 12 years*; events from [Waste Collection Schedule](https://github.com/mampfes/hacs_waste_collection_schedule) get an icon and a colour per bin type (🗑 ♻ 📰 🍾 🍂…), guessed from the type name in English, French, German, Swedish or Dutch.
 - **Suggested slots** (optional): dashed, translucent blocks drawn from the hourly forecast (rain expected, a sunny window, morning frost) and from your habits (an event that came back at the same time 3 of the last 4 weeks). A click fills the add field; nothing is written until you confirm.
@@ -97,7 +97,9 @@ weather_entity: weather.home        # optional: header weather, suggested slots
 | `default_calendar` / `default_todo` | string | first writable | Where a new event or task goes when no `@name` is typed |
 | `reminder_tag` | string | — | e.g. `remind`: the card writes `remind:<minutes>` in the description and reads "remind 30 min" / "no reminder" when adding. Unset, reminder words stay in the title |
 | `reminder_default` | number | `15` | Default reminder in minutes; it is not written, only a different value is |
-| `reminder_automation` | string | — | `automation.*` restarted after the card creates an event, so a calendar-triggered automation reads the new event at once |
+| `reminder_automation` | string | — | Blueprint only: `automation.*` restarted after the card creates an event, so a calendar-triggered automation reads the new event at once |
+| `reminder_entity` | string | — | Sensor published by the [reminder script](#-per-event-reminders) (`sensor.calendar_reminders`): shows the reminder row in the event window, for the calendars it covers |
+| `reminder_glow`, `reminder_fill`, `reminder_radius`, `reminder_size` | number | `7`, `0.16`, `7`, `13` | Look of the reminder row: glow, fill of the selected choices, corner radius, text size |
 | `ghost` | number | `0.45` | Opacity of the suggested slots (`0` = off) |
 | `ghost_types` | list | all | Which suggestions to show: `rain`, `sun`, `frost`, `habit` |
 | `hour_h` | number | `40` | Height of one hour in Day and Week views, in px (20–120) |
@@ -111,7 +113,54 @@ weather_entity: weather.home        # optional: header weather, suggested slots
 | `blur` | number | `0` | Background blur in px (0–20) |
 | `stock_entities` | list | — | Sensors with Yahoo Finance–style attributes (`regularMarketPrice`, `marketState`…), shown as a rotating ticker line |
 
-## 🔔 Reminder blueprint
+## 🔔 Per-event reminders
+
+Pick the reminders of each event from the card: open the event, tap 15 min, 30 min, 1 h, 2 h, *Day before 18:00* or *None*. The row below says when they will come, and *Back to automatic* returns to the calendar's default. A recurring event shares one setting for the whole series.
+
+The card stores these choices in a to-do list; the script [`pyscript/neon_calendar_reminders.py`](pyscript/neon_calendar_reminders.py) reads them, along with the events, and sends the reminders. It needs [pyscript](https://github.com/custom-components/pyscript), because a calendar trigger cannot honour any number of minutes nor 6 PM the day before a timed event: the card would show reminders that never come.
+
+1. Install **pyscript** from HACS and add the integration.
+2. Create a **Local To-do** list named *Calendar reminders* (entity `todo.calendar_reminders`). It holds one item per event you set by hand; you never need to open it.
+3. Copy [`neon_calendar_reminders.py`](pyscript/neon_calendar_reminders.py) to `config/pyscript/`.
+4. Add the settings to `configuration.yaml`, then restart Home Assistant (afterwards, `pyscript.reload` is enough):
+
+   ```yaml
+   pyscript:
+     allow_all_imports: true
+     hass_is_global: true
+     apps:
+       neon_calendar_reminders:
+         defaults:                  # without a setting or a tag; calendars not listed: none
+           calendar.work: [30, v]   # 30 min before, and the day before at 6 PM
+           calendar.family: [15]
+         notify:
+           - notify.mobile_app_my_phone
+   ```
+
+5. In the card, set `reminder_entity: sensor.calendar_reminders` and `reminder_tag: remind`.
+
+The sensor's state is `actif` and its `calendars` attribute lists the calendars it covers; the card shows the reminder row only for those, and hides it if the script has not run for 30 minutes.
+
+| Setting | Default | Description |
+|---|---|---|
+| `calendars` | all | Calendars covered; empty = every `calendar.*` entity |
+| `exclude` | — | Calendars never covered, e.g. a holidays calendar |
+| `defaults` | — | Per calendar: minutes before the start and/or `v` (the day before at 6 PM); `0` = none |
+| `default` | `[0]` | Same, for covered calendars not in `defaults` |
+| `tag` | `remind` | Same word as the card's `reminder_tag`: `remind:N` in a description sets that event (`0` = none; an all-day event gets the day before) |
+| `notify` | — | Actions to call, each with `title` and `message` added: `notify.mobile_app_x`, or `{action: telegram_bot.send_message, data: {entity_id: notify.my_chat, parse_mode: plain_text}}` |
+| `persistent` | `true` | Also a persistent notification, dismissed when the event ends |
+| `language` | `en` | Texts of the notifications: `en` or `fr` |
+| `store` / `sensor` | `todo.calendar_reminders` / `sensor.calendar_reminders` | Entities used |
+| `refresh_minutes` | `15` | How often calendars outside Home Assistant are read (CalDAV queries its server on every read); Local Calendar is read every minute |
+| `state_file` | `/config/neon_calendar_reminders.json` | Reminders already sent, kept across restarts |
+| `dry_run` | `false` | Log what would be sent, send nothing; the card then shows no reminder row |
+
+Which reminder applies: the choice made in the card, then a `remind:N` tag in the description, then the calendar's default. Reminders of the same evening are grouped in one *Tomorrow* message per calendar. A reminder whose time has passed by more than 10 minutes (Home Assistant was stopped, or the event was added late) is still sent if it is the only one the event would get. Settings of events gone for 40 days are removed from the list at night.
+
+**Coming from the blueprint?** Disable the blueprint automation, or every reminder comes twice. Calendars without `defaults` get no reminder at all (the blueprint gave 15 minutes): list them. `reminder_automation` is no longer needed. Typed reminders keep working: with the script, `remind 15 min` is always written, even when it equals `reminder_default`.
+
+## 🔔 Reminder blueprint (tags only)
 
 [![Open your Home Assistant instance and show the blueprint import dialog with this blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fcerealkiller57540%2Fneon-calendar-card%2Fblob%2Fmain%2Fblueprints%2Fneon-calendar-reminders.yaml)
 
@@ -133,7 +182,7 @@ Home Assistant's calendar trigger reads the calendar only every 15 minutes, so a
 
 **Why can't I edit some events?** The card offers what the calendar integration allows. Some calendars accept deleting but not editing, and some are read-only: the dialog says so.
 
-**How do the reminders work?** The card does not send notifications itself. With `reminder_tag` set, it stores the reminder in the event description, and the [reminder blueprint](#-reminder-blueprint) (or your own automation) reads it and notifies you. If an event's title changes between its reminder and its end, that one notification is not dismissed automatically: dismiss it by hand.
+**How do the reminders work?** The card does not send notifications itself. With the [reminder script](#-per-event-reminders), it stores your choices in a to-do list and the script sends them. With `reminder_tag` alone, it stores the reminder in the event description, and the [reminder blueprint](#-reminder-blueprint-tags-only) (or your own automation) reads it and notifies you. If an event's title changes between its reminder and its end, that one notification is not dismissed automatically: dismiss it by hand.
 
 **What does ⟳ do, and why not on every source?** It asks Home Assistant to reload that calendar or list now (`homeassistant.update_entity`), instead of waiting for the integration's own schedule (once a day for a Remote Calendar ICS). Calendars and lists stored inside Home Assistant (Local Calendar, Local To-do, Shopping List, Holiday) have nothing to reload, so they have no ⟳. If an integration ignores the request, the button stops spinning after 20 seconds and nothing changes. *Received HH:MM* is the time the card last got fresh data from Home Assistant, not a sync time reported by the integration: Home Assistant does not expose one.
 

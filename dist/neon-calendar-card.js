@@ -1,7 +1,7 @@
 /* neon-calendar-card — agenda néon pour Home Assistant (calendar.* + todo.*)
  * Compact dépliable (Semaine / Mois, dans la card ou en fenêtre), données par abonnements WebSocket.
  */
-const NCC_VERSION = '0.7.3';
+const NCC_VERSION = '0.8.0';
 
 const NCC_IS_IPAD = /iPad/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -11,7 +11,11 @@ const NCC_D = 864e5, NCC_MIN = 6e4;
 // défauts validés au banc (29/11) : les mêmes valeurs servent de défauts aux champs de l'éditeur
 const NCC_DEF = { compact_days:3, compact_max:3, hour_h:40, radius:7, fill:0.13, glow:14, edge:3,
   now_glow:13, density:1.10, progress_h:9, expand:'inline', pulse:0.5, scan:0.6, default_view:'week', reminder_default:15,
-  ambient:0.6, chameleon:0.5, weather_tint:0.5, grain:0.08, blur:0, power_low:1500, power_high:4500, ghost:0.45 };
+  ambient:0.6, chameleon:0.5, weather_tint:0.5, grain:0.08, blur:0, power_low:1500, power_high:4500, ghost:0.45,
+  // ligne de rappel : valeurs réglées à l'œil au banc (20/12/2026), ne pas les rechoisir au jugé
+  reminder_glow:7, reminder_fill:0.16, reminder_radius:7, reminder_size:13 };
+// choix de rappel : minutes avant le début, « v » = la veille au soir, « 0 » = aucun
+const NCC_REM = ['0', '15', '30', '60', '120', 'v'];
 const NCC_PAL = ['var(--ncc-cy)', 'var(--ncc-uv)', 'var(--ncc-grn)', 'var(--ncc-amb)', 'var(--ncc-red)'];
 const NCC_WX = { sunny:['☀','--ncc-amb'], 'clear-night':['☾','--ncc-uv'], partlycloudy:['⛅','--ncc-amb'],
   cloudy:['☁','--ncc-uv'], fog:['≋','--ncc-uv'], rainy:['☂','--ncc-cy'], pouring:['☔','--ncc-cy'],
@@ -26,6 +30,7 @@ const NCC_L10N = {
   fr:{ title:'AGENDA', tw:'4.2em', none:'Rien de prévu', more:n => '+' + n + ' autre' + (n>1?'s':''),
     late:n => n + ' tâche' + (n>1?'s':'') + ' en retard', expand:'AGENDA · JOUR · SEMAINE · MOIS', collapse:'RÉDUIRE',
     week:'SEMAINE', month:'MOIS', allday:'journée', allDayL:'toute la journée', close:'Fermer', open:'Déplier l’agenda',
+    rem:{ lab:'Rappels', '0':'Aucun', '15':'15 min', '30':'30 min', '60':'1 h', '120':'2 h', v:'Veille 18 h', one:'Rappel : ', many:'Rappels : ', and:' et ', off:'Pas de rappel', past:'Heures de rappel déjà passées', auto:'Réglage automatique', back:'Revenir à l’automatique', serie:'Vaut pour toute la série', fail:'Réglage non enregistré : ' },
     mk:{ open:'BOURSE OUVERTE', pre:'PRÉ-OUVERTURE', shut:'BOURSE FERMÉE' }, mst:{ open:'marché ouvert', pre:'pré-ouverture', shut:'marché fermé' },
     since:'vs clôture', div:'Dividende', yr:' /an', pw:'Conso maison',
     lbAll:'JOURNÉE', lbNow:'EN COURS', lbNext:'ENSUITE', next:'Ensuite ', inW:'dans ', left:n => ' · encore ' + n + ' min',
@@ -47,6 +52,7 @@ const NCC_L10N = {
   en:{ title:'AGENDA', tw:'4.6em', none:'Nothing planned', more:n => '+' + n + ' more',
     late:n => n + ' overdue task' + (n>1?'s':''), expand:'AGENDA · DAY · WEEK · MONTH', collapse:'COLLAPSE',
     week:'WEEK', month:'MONTH', allday:'all day', allDayL:'all day', close:'Close', open:'Expand the calendar',
+    rem:{ lab:'Reminders', '0':'None', '15':'15 min', '30':'30 min', '60':'1 h', '120':'2 h', v:'Day before 18:00', one:'Reminder: ', many:'Reminders: ', and:' and ', off:'No reminder', past:'Reminder times already passed', auto:'Automatic setting', back:'Back to automatic', serie:'Applies to the whole series', fail:'Setting not saved: ' },
     mk:{ open:'MARKET OPEN', pre:'PRE-MARKET', shut:'MARKET CLOSED' }, mst:{ open:'market open', pre:'pre-market', shut:'market closed' },
     since:'vs close', div:'Dividend', yr:' /yr', pw:'Home power',
     lbAll:'ALL DAY', lbNow:'NOW', lbNext:'NEXT', next:'Next ', inW:'in ', left:n => ' · ' + n + ' min left',
@@ -68,6 +74,7 @@ const NCC_L10N = {
   sv:{ title:'KALENDER', tw:'4.2em', none:'Inga händelser', more:n => '+' + n + ' till',
     late:n => n + (n>1 ? ' försenade uppgifter' : ' försenad uppgift'), expand:'AGENDA · DAG · VECKA · MÅNAD', collapse:'FÄLL IHOP',
     week:'VECKA', month:'MÅNAD', allday:'heldag', allDayL:'hela dagen', close:'Stäng', open:'Visa kalendern',
+    rem:{ lab:'Påminnelser', '0':'Ingen', '15':'15 min', '30':'30 min', '60':'1 h', '120':'2 h', v:'Dagen före 18:00', one:'Påminnelse: ', many:'Påminnelser: ', and:' och ', off:'Ingen påminnelse', past:'Påminnelsetiderna har passerat', auto:'Automatisk inställning', back:'Tillbaka till automatisk', serie:'Gäller hela serien', fail:'Inställningen sparades inte: ' },
     mk:{ open:'BÖRSEN ÖPPEN', pre:'FÖRHANDEL', shut:'BÖRSEN STÄNGD' }, mst:{ open:'börsen öppen', pre:'förhandel', shut:'börsen stängd' },
     since:'mot stängning', div:'Utdelning', yr:' /år', pw:'Husets effekt',
     lbAll:'HELDAG', lbNow:'PÅGÅR', lbNext:'NÄSTA', next:'Nästa ', inW:'om ', left:n => ' · ' + n + ' min kvar',
@@ -462,6 +469,16 @@ const NCC_CSS_OV = `
 .evd-sc input{ position:absolute; opacity:0; pointer-events:none; }
 .evd-sc label:has(input:checked){ color:rgb(var(--c)); background:rgba(var(--c),.14); box-shadow:inset 0 0 6px rgba(var(--c),.35); }
 .evd-sc label:has(input:focus-visible){ outline:1px solid rgb(var(--c)); }
+.evd-r.rm{ align-items:start; } .evd-r.rm > i{ padding-top:5px; }
+.rm-c{ display:flex; flex-wrap:wrap; gap:5px; }
+.evd .rm-c button{ font:500 var(--rm-s)/1 var(--f-mono); min-height:30px; padding:0 9px; border-radius:var(--rm-r); cursor:pointer;
+  color:var(--note); background:transparent; border:1px solid var(--hair); }
+.evd .rm-c button:hover{ border-color:rgba(var(--c),.5); }
+.evd .rm-c button[aria-pressed=true]{ color:var(--page-fg); border-color:rgb(var(--c)); background:rgba(var(--c),var(--rm-f)); box-shadow:0 0 var(--rm-g) rgba(var(--c),.45); }
+.evd .rm-c.auto button[aria-pressed=true]{ border-style:dashed; box-shadow:none; }
+.evd .rm button:focus-visible{ outline:2px solid rgb(var(--c)); outline-offset:1px; }
+.rm-n{ margin-top:6px; font-size:11px; color:var(--note); } .rm-n .ko{ color:rgb(var(--ncc-red)); }
+.evd .rm-n button{ font:inherit; color:rgb(var(--c)); background:none; border:0; padding:4px 0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
 .evd-ro{ margin-top:8px; font-size:10.5px; color:var(--note); }
 .evd-err{ margin-top:8px; font-size:10.5px; color:rgb(var(--ncc-red)); }
 .evd-f{ display:flex; gap:8px; margin-top:10px; }
@@ -561,7 +578,7 @@ class NeonCalendarCard extends HTMLElement {
     if (!ents.length) throw new Error('neon-calendar-card: no calendar.* or todo.* entity');
     // un curseur de l'éditeur rappelle setConfig à chaque cran : mêmes sources = abonnements et données gardés,
     // sinon l'aperçu se viderait et tout serait relu à chaque cran
-    const dk = JSON.stringify([ents.map(x => x.entity), cfg.weather_entity || '', Number(cfg.ghost == null ? NCC_DEF.ghost : cfg.ghost) > 0, cfg.ghost_types || null]);
+    const dk = JSON.stringify([ents.map(x => x.entity), cfg.weather_entity || '', Number(cfg.ghost == null ? NCC_DEF.ghost : cfg.ghost) > 0, cfg.ghost_types || null, cfg.reminder_entity || '']);
     const keep = this._config && this._started && this._dk === dk ? this._subs : null;
     if (keep) this._subs = {};
     this._cleanup();
@@ -572,6 +589,8 @@ class NeonCalendarCard extends HTMLElement {
     num('fill', 0, 1); num('glow', 0, 40); num('edge', 0, 8); num('now_glow', 0, 40); num('density', .6, 1.6);
     num('progress_h', 2, 20); num('pulse', 0, 1); num('scan', 0, 1); num('reminder_default', 0, 10080);
     num('ambient', 0, 1); num('chameleon', 0, 1); num('weather_tint', 0, 1); num('grain', 0, .4); num('blur', 0, 20); num('ghost', 0, 1);
+    num('reminder_glow', 0, 24); num('reminder_fill', 0, 1); num('reminder_radius', 0, 20); num('reminder_size', 10, 18);
+    c.reminder_entity = typeof c.reminder_entity === 'string' ? c.reminder_entity.trim() : '';
     num('power_low', 0, 1e6); num('power_high', 0, 1e6);
     if (!(c.power_high > c.power_low)) c.power_high = c.power_low + 1;
     c.power_entity = typeof c.power_entity === 'string' ? c.power_entity.trim() : '';
@@ -582,7 +601,7 @@ class NeonCalendarCard extends HTMLElement {
     if (c.expand !== 'popup') c.expand = 'inline';
     this._config = c;
     if (keep) this._subs = keep;
-    else { this._ev = {}; this._todo = {}; this._err = {}; this._rx = {}; this._fc = null; this._fch = null; this._hab = null; this._habKey = ''; this._colors = {}; this._colorsAsked = false; }
+    else { this._ev = {}; this._todo = {}; this._err = {}; this._rx = {}; this._fc = null; this._fch = null; this._hab = null; this._habKey = ''; this._colors = {}; this._colorsAsked = false; this._rem = null; }
     this._cp.open = false;
     const VW = ['agenda', 'day', 'week', 'month'];
     let sv = null;
@@ -761,6 +780,15 @@ class NeonCalendarCard extends HTMLElement {
         { type:'weather/subscribe_forecast', entity_id:wx, forecast_type:'hourly' });
       s.p.catch(() => {});
       this._subs.__wxh = s;
+    }
+    const rs = this._remSrc(), rc = this._subs.__rem;
+    if (rc && (!rs || rc.key !== rs.store)) { this._unsub(rc); delete this._subs.__rem; this._rem = null; }
+    if (rs && !this._subs.__rem) {
+      const s = { key:rs.store };
+      s.p = conn.subscribeMessage(m => { if (m && Array.isArray(m.items)) { this._rem = m.items; this._remRefresh(); } },
+        { type:'todo/item/subscribe', entity_id:rs.store });
+      s.p.catch(() => { if (this._subs.__rem === s) delete this._subs.__rem; });
+      this._subs.__rem = s;
     }
     this._habits();
   }
@@ -1473,6 +1501,7 @@ class NeonCalendarCard extends HTMLElement {
         ? '<select id="evd-c" aria-label="' + nccEsc(cal.name) + '">' + this._creatable().map(c => '<option value="' + nccEsc(c) + '"' + (c === e.cal ? ' selected' : '') + '>' + nccEsc(this._M.cals[c].name) + '</option>').join('') + '</select>'
         : '<span>' + nccEsc(cal.name) + '</span>') + '</div></div>' +
       (cp.upd || e.desc ? '<div class="evd-r"><i>≡</i><textarea id="evd-x" rows="2" placeholder="' + nccEsc(L.descPh) + '"' + dis + ' aria-label="' + nccEsc(L.descL) + '">' + nccEsc(e.desc) + '</textarea></div>' : '') +
+      (create ? '' : this._remHTML(e)) +
       (sc ? '<div class="evd-sc" role="radiogroup"><label><input type="radio" name="evd-sc" value="this" checked>' + nccEsc(L.scThis) + '</label>' +
         '<label><input type="radio" name="evd-sc" value="future">' + nccEsc(L.scFut) + '</label></div>' : '') +
       (err ? '<div class="evd-err">⚠ ' + nccEsc(err) + '</div>' : '') +
@@ -1480,6 +1509,106 @@ class NeonCalendarCard extends HTMLElement {
           '<button type="button" class="sv" data-evd="save"' + b + '>' + nccEsc(busy ? L.saving : create ? L.create : L.save) + '</button></div>'
         : cp.del ? '<div class="evd-ro">' + nccEsc(L.noUpd) + '</div><div class="evd-f"><button type="button" class="dl" data-evd="del"' + b + '>' + nccEsc(L.del) + '</button></div>'
         : '<div class="evd-ro">' + nccEsc(L.roNote) + '</div>') + '</div>';
+  }
+
+  /* ── rappels par événement : réglages gardés hors du calendrier, dans une liste todo de HA ──
+     reminder_entity = capteur publié par ce qui envoie les rappels : calendars (agendas couverts), default, store.
+     Capteur absent ou agenda non couvert = pas de ligne : elle ne doit jamais promettre un rappel que rien n'enverra. */
+  _remSrc(){
+    const st = this._config.reminder_entity && this._hass && this._hass.states[this._config.reminder_entity];
+    const a = st && st.state !== 'unavailable' && st.state !== 'unknown' ? st.attributes : null;
+    // verifie (facultatif) = dernière preuve de vie de ce qui envoie ; trop vieille, il est arrêté
+    if (a && a.verifie && !(Date.now() - Date.parse(a.verifie) < 30 * NCC_MIN)) return null;
+    return a && Array.isArray(a.calendars) && /^todo\./.test(a.store || '') && this._hass.states[a.store]
+      ? { cals:a.calendars, store:a.store, tag:typeof a.tag === 'string' ? a.tag : '',
+          defs:a.defaults && typeof a.defaults === 'object' ? a.defaults : {}, def:(Array.isArray(a.default) ? a.default : ['0']).map(String) } : null;
+  }
+  _remFor(cal){ const s = this._remSrc(); return s && s.cals.includes(cal) ? s : null; }
+  _remUid(it){ const m = /^uid: *(.*)$/m.exec(it.description || ''); return m ? m[1].trim() : ''; }
+  // choix posés pour l'événement, ou null = automatique ; un clic pas encore enregistré passe devant la liste
+  _remOwn(uid){
+    const p = this._remP && this._remP[uid];
+    if (p) return p.v;
+    const it = (this._rem || []).find(i => this._remUid(i) === uid), m = it && /^rappels: *(.*)$/m.exec(it.description || '');
+    const v = m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : [];
+    return v.length ? v : null;
+  }
+  _remAt(e, v){
+    if (v !== 'v') return new Date(e.s.getTime() - v * NCC_MIN);
+    const d = nccAdd(nccDay(e.s), -1); d.setHours(18, 0, 0, 0); return d;
+  }
+  // même priorité que l'envoi : réglage, puis balise « rappel:N » de la description, puis défaut de l'agenda
+  _remCur(e, src){
+    const ok = v => v === 'v' || (/^\d+$/.test(v) && (!e.allDay || v === '0'));
+    const own = this._remOwn(e.uid);
+    if (own) return own.filter(ok);
+    const m = src.tag && new RegExp(src.tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*(\\d+)', 'i').exec(e.desc || '');
+    if (m) return +m[1] === 0 ? ['0'] : e.allDay ? ['v'] : [String(+m[1])];
+    const d = e.cal in src.defs ? src.defs[e.cal] : 'defs' in src && Object.keys(src.defs).length ? ['0'] : src.def;
+    return (Array.isArray(d) ? d.map(String) : ['0']).filter(ok);
+  }
+  // choix proposés : la liste fixe, plus une durée posée par balise ou à la main qui n'y est pas
+  _remOpts(e, cur){
+    const o = NCC_REM.filter(v => !e.allDay || v === '0' || v === 'v');
+    return e.allDay ? o : this._remSort(o.concat(cur.filter(v => !o.includes(v))));
+  }
+  _remSort(a){ return a.slice().sort((x, y) => (x === 'v' ? 1e9 : +x) - (y === 'v' ? 1e9 : +y)); }
+  _remHTML(e){
+    const src = this._remSrc(), now = new Date();
+    if (!src || !this._rem || !e.uid || !src.cals.includes(e.cal) || e.s <= now) return '';
+    const R = this._L().rem, c = this._config, own = this._remOwn(e.uid), cur = this._remCur(e, src), on = cur.filter(v => v !== '0');
+    const at = on.map(v => this._remAt(e, v)).filter(d => d > now).sort((a, b) => a - b)
+      .map(d => this._fI(d, { weekday:'short' }) + ' ' + this._fIT(d));
+    const err = this._remE && this._remE.uid === e.uid ? this._remE.msg : '';
+    return '<div class="evd-r rm" style="--rm-g:' + c.reminder_glow + 'px;--rm-f:' + c.reminder_fill + ';--rm-r:' + c.reminder_radius + 'px;--rm-s:' + c.reminder_size + 'px"><i>🔔</i><div>' +
+      '<div class="rm-c' + (own ? '' : ' auto') + '" role="group" aria-label="' + nccEsc(R.lab) + '">' +
+      this._remOpts(e, cur).map(v => '<button type="button" data-evd="rem" data-o="' + v + '" aria-pressed="' +
+        (v === '0' ? !on.length : cur.includes(v)) + '">' + nccEsc(R[v] || (+v >= 60 && +v % 60 === 0 ? +v / 60 + ' h' : v + ' min')) + '</button>').join('') + '</div>' +
+      '<div class="rm-n">' + nccEsc(!on.length ? R.off : !at.length ? R.past : (at.length > 1 ? R.many : R.one) + at.slice(0, -1).join(', ') + (at.length > 1 ? R.and : '') + at[at.length - 1]) +
+      (e.rrule || e.rid ? '<br>' + nccEsc(R.serie) : '') + '<br>' +
+      (own ? '<button type="button" data-evd="remauto">' + nccEsc(R.back) + '</button>' : nccEsc(R.auto)) +
+      (err ? '<div class="ko">⚠ ' + nccEsc(R.fail + err) + '</div>' : '') + '</div></div></div>';
+  }
+  _remRefresh(){
+    const box = this._evd && !this._evd.create && this._evdEl && this._evdEl.querySelector('.evd'); if (!box) return;
+    const old = box.querySelector('.rm'), a = box.getRootNode().activeElement, o = old && a && old.contains(a) ? a.dataset.o || 'auto' : '';
+    const html = this._remHTML(this._evd.e);
+    if (old) old.outerHTML = html;
+    else if (html) { const n = box.querySelector('.evd-sc,.evd-err,.evd-ro,.evd-f'); if (n) n.insertAdjacentHTML('beforebegin', html); }
+    if (o) { const b = box.querySelector(o === 'auto' ? '[data-evd=remauto]' : '.rm [data-o="' + o + '"]') || box.querySelector('.rm button'); if (b) b.focus({ preventScroll:true }); }
+  }
+  _remClick(o){
+    const ev = this._evd, src = this._remSrc(); if (!ev || !src) return;
+    const e = ev.e; let v = null;
+    if (o) {
+      v = this._remCur(e, src).filter(x => x !== '0');
+      v = o === '0' ? [] : v.includes(o) ? v.filter(x => x !== o) : v.concat(o);
+      v = v.length ? this._remSort(v) : ['0'];
+    }
+    const p = { v };
+    this._remP = this._remP || {}; this._remP[e.uid] = p; this._remE = null;
+    this._remRefresh();
+    // écritures en file : deux clics rapides créeraient sinon deux éléments pour le même événement
+    this._remQ = (this._remQ || Promise.resolve()).then(() => this._remPush(e, p, src.store));
+  }
+  async _remPush(e, p, store){
+    if (this._remP[e.uid] !== p) return;
+    const h = this._hass, list = () => h.callWS({ type:'todo/item/list', entity_id:store }).then(r => r.items || []);
+    try {
+      const own = (await list()).filter(i => this._remUid(i) === e.uid), drop = own.slice(p.v ? 1 : 0).map(i => i.uid);
+      if (p.v) {
+        const name = String(e.t0 != null ? e.t0 : e.t).replace(/\s+/g, ' ').trim().slice(0, 200) || '—';
+        const description = 'uid: ' + e.uid + '\nrappels: ' + p.v.join(',') + '\ndebut: ' + nccYmd(e.s);
+        if (own.length) await h.callService('todo', 'update_item', { entity_id:store, item:own[0].uid, rename:name, description });
+        else await h.callService('todo', 'add_item', { entity_id:store, item:name, description });
+      }
+      if (drop.length) await h.callService('todo', 'remove_item', { entity_id:store, item:drop });
+      this._rem = await list();
+    } catch (err) {
+      if (this._remP[e.uid] === p) this._remE = { uid:e.uid, msg:(err && (err.message || err.code)) || 'erreur' };
+    }
+    if (this._remP[e.uid] === p) delete this._remP[e.uid];
+    this._remRefresh();
   }
   _openEvd(el){
     const e = this._M && this._M.events[+el.dataset.ev];
@@ -1618,6 +1747,7 @@ class NeonCalendarCard extends HTMLElement {
     const ed = e.target.closest('[data-evd]');
     if (ed) { e.stopPropagation(); const a = ed.dataset.evd;
       if (a === 'close' || a === 'bg') this._closeEvd(); else if (a === 'save') this._saveEvd(); else if (a === 'del') this._delEvd();
+      else if (a === 'rem') this._remClick(ed.dataset.o); else if (a === 'remauto') this._remClick('');
       return; }
     const evEl = e.target.closest('[data-ev]');
     if (evEl && !e.target.closest('input,label')) { e.stopPropagation(); this._openEvd(evEl); return; }
@@ -1686,8 +1816,8 @@ class NeonCalendarCard extends HTMLElement {
     // les mots de rappel ne sont lus que si la card écrit une balise de rappel (sinon ils restent dans le titre)
     if (P.reminder_tag) {
       out.remind = P.reminder_default;
-      if (eat(/\ssans rappel\s/)) out.remind = 0;
-      else if ((m = eat(/\srappel (\d+)\s*(h|min)\s/))) out.remind = (+m[1]) * (m[2] === 'h' ? 60 : 1);
+      if (eat(/\ssans rappel\s/)) { out.remind = 0; out.remTyped = true; }
+      else if ((m = eat(/\srappel (\d+)\s*(h|min)\s/))) { out.remind = (+m[1]) * (m[2] === 'h' ? 60 : 1); out.remTyped = true; }
     }
     if (eat(/\saujourd'hui\s/)) out.day = day0;
     else if (eat(/\saprès-demain\s|\sapres-demain\s/)) out.day = nccAdd(day0, 2);
@@ -1751,7 +1881,16 @@ class NeonCalendarCard extends HTMLElement {
       when = fd(s) + ' · ' + this._fIT(s) + '–' + this._fIT(e);
       cf = M.events.find(x => !x.allDay && !x.hol && x.s < e && x.e > s);
     }
-    const r = p.remind, rm = r == null || p.todo ? '' : '<span class="k">' + nccEsc(r ? L.remind(r >= 60 && r % 60 === 0 ? r / 60 + ' h' : r + ' min') : L.noRemind) + '</span>';
+    const rs = p.todo ? null : this._remFor(ent), R = this._L().rem;
+    let r = p.remind, rt = r == null || p.todo ? '' : r ? L.remind(r >= 60 && r % 60 === 0 ? r / 60 + ' h' : r + ' min') : L.noRemind;
+    if (rs && p.remTyped && r && p.allDay) rt = '🔔 ' + R.one + R.v;
+    else if (rs && !p.remTyped) {
+      // sans délai tapé, c'est le défaut de l'agenda (capteur) qui partira, pas reminder_default
+      const on = this._remCur({ cal:ent, allDay:p.allDay, desc:'' }, rs).filter(v => v !== '0')
+        .map(v => R[v] || (+v >= 60 && +v % 60 === 0 ? +v / 60 + ' h' : v + ' min'));
+      rt = !on.length ? L.noRemind : '🔔 ' + (on.length > 1 ? R.many : R.one) + on.slice(0, -1).join(', ') + (on.length > 1 ? R.and : '') + on[on.length - 1];
+    }
+    const rm = rt ? '<span class="k">' + nccEsc(rt) + '</span>' : '';
     return '<div class="nc-prev" style="--c:' + M.cals[ent].c + '"><span>' + nccEsc(p.todo ? L.task : L.event) + ' · <b>' + nccEsc(p.title) + '</b> · ' + nccEsc(when) +
       ' · ' + nccEsc(M.cals[ent].name) + '</span>' + rm + (cf ? '<span class="warn">' + nccEsc(L.overlaps(cf.t)) + '</span>' : '') + err +
       '<button type="button" data-add="1"' + (this._addBusy ? ' disabled' : '') + '>' + nccEsc(this._addBusy ? L.saving : L.add) + '</button></div>';
@@ -1789,7 +1928,9 @@ class NeonCalendarCard extends HTMLElement {
     else { const [s, e] = this._span(p); ev = { dtstart:loc(s), dtend:loc(e) }; }
     ev.summary = p.title;
     const P = this._config;
-    if (P.reminder_tag && p.remind != null && p.remind !== P.reminder_default) ev.description = P.reminder_tag + ':' + p.remind;
+    // agenda couvert par le capteur : son défaut n'est pas reminder_default, un délai tapé est donc toujours écrit
+    const rs = this._remFor(ent);
+    if (P.reminder_tag && p.remind != null && (rs ? p.remTyped : p.remind !== P.reminder_default)) ev.description = P.reminder_tag + ':' + p.remind;
     this._lastCal = ent;
     this._hass.callWS({ type:'calendar/event/create', entity_id:ent, event:ev }).then(() => { this._rearm(); ok(); }, fail);
   }
@@ -1837,7 +1978,8 @@ const NCC_ED_TXT = {
     title:'Titre', gDisp:'Affichage', expand:'Dépliage', inline:'dans la card', popup:'fenêtre', view:'Vue au dépliage', rview:'Retenir la dernière vue et le dépliage', snext:'Afficher le prochain événement (masqué pendant un événement en cours)',
     views:['Agenda', 'Jour', 'Semaine', 'Mois'], cdays:'Jours en compact', cmax:'Lignes max par jour', wx:'Météo (weather.*)',
     qa:'Champ d’ajout rapide', gAdd:'Ajout rapide et rappels', dcal:'Calendrier par défaut', dtodo:'Liste par défaut',
-    rtag:'Balise de rappel (ex. rappel)', rdef:'Rappel par défaut (min)', raut:'Automatisation de rappel à relancer',
+    rtag:'Balise de rappel (ex. rappel)', rdef:'Rappel par défaut (min)', raut:'Automatisation de rappel à relancer', rent:'Capteur des rappels par événement',
+    reminder_glow:'Rappels : halo', reminder_fill:'Rappels : teinte', reminder_radius:'Rappels : arrondi', reminder_size:'Rappels : taille du texte',
     gLook:'Apparence', hour_h:'Hauteur d’une heure', radius:'Arrondi', fill:'Remplissage', glow:'Halo', edge:'Liseré',
     now_glow:'Halo de « maintenant »', density:'Densité', progress_h:'Barre de progression', pulse:'Pulsation', scan:'Balayage',
     empty:'Aucune entité : ajoute un calendrier ou une liste.',
@@ -1849,7 +1991,8 @@ const NCC_ED_TXT = {
     title:'Title', gDisp:'Display', expand:'Expand', inline:'in card', popup:'popup', view:'View when expanded', rview:'Remember the last view and whether it was unfolded', snext:'Show the next event (hidden while an event is ongoing)',
     views:['Agenda', 'Day', 'Week', 'Month'], cdays:'Days in compact', cmax:'Max rows per day', wx:'Weather (weather.*)',
     qa:'Quick add field', gAdd:'Quick add and reminders', dcal:'Default calendar', dtodo:'Default list',
-    rtag:'Reminder tag (e.g. remind)', rdef:'Default reminder (min)', raut:'Reminder automation to restart',
+    rtag:'Reminder tag (e.g. remind)', rdef:'Default reminder (min)', raut:'Reminder automation to restart', rent:'Per-event reminder sensor',
+    reminder_glow:'Reminders: glow', reminder_fill:'Reminders: fill', reminder_radius:'Reminders: radius', reminder_size:'Reminders: text size',
     gLook:'Appearance', hour_h:'Hour height', radius:'Radius', fill:'Fill', glow:'Glow', edge:'Edge', now_glow:'“Now” glow',
     density:'Density', progress_h:'Progress bar', pulse:'Pulse', scan:'Scan', empty:'No entity: add a calendar or a list.',
     gFx:'Effects', ambient:'Power halo', chameleon:'Chameleon', weather_tint:'Weather tint', grain:'Grain', blur:'Blur (px)', ghost:'Suggested slots (0 = off)',
@@ -1858,6 +2001,7 @@ const NCC_ED_TXT = {
 };
 const NCC_ED_RANGES = [['hour_h', 20, 120, 1], ['radius', 0, 20, 1], ['fill', 0, 1, .01], ['glow', 0, 40, 1], ['edge', 0, 8, .5],
   ['now_glow', 0, 40, 1], ['density', .6, 1.6, .05], ['progress_h', 2, 20, 1], ['pulse', 0, 1, .05], ['scan', 0, 1, .05]];
+const NCC_ED_REM = [['reminder_glow', 0, 24, 1], ['reminder_fill', 0, 1, .01], ['reminder_radius', 0, 20, 1], ['reminder_size', 10, 18, .5]];
 const NCC_ED_FX = [['ambient', 0, 1, .05], ['chameleon', 0, 1, .05], ['weather_tint', 0, 1, .05], ['grain', 0, .4, .01], ['blur', 0, 20, 1], ['ghost', 0, .9, .05]];
 
 class NeonCalendarCardEditor extends HTMLElement {
@@ -1932,11 +2076,11 @@ class NeonCalendarCardEditor extends HTMLElement {
         txt('weather_entity', T.wx, 'wx') +
         fld('quick_add', T.qa, '<input type="checkbox" data-k="quick_add">')) +
       grp(T.gAdd, txt('default_calendar', T.dcal, 'cal') + txt('default_todo', T.dtodo, 'todo') +
-        txt('reminder_tag', T.rtag) + num('reminder_default', T.rdef, 0, 10080, 15) + txt('reminder_automation', T.raut, 'aut')) +
+        txt('reminder_tag', T.rtag) + num('reminder_default', T.rdef, 0, 10080, 15) + txt('reminder_automation', T.raut, 'aut') + txt('reminder_entity', T.rent, 'rem') + rng(NCC_ED_REM)) +
       grp(T.gLook, rng(NCC_ED_RANGES)) +
       grp(T.gFx, rng(NCC_ED_FX) + txt('power_entity', T.pwe, 'pw') + num('power_low', T.pwl, 0, 1e6, NCC_DEF.power_low) + num('power_high', T.pwh, 0, 1e6, NCC_DEF.power_high)) +
       grp(T.gStk, '<div class="muted">' + nccEsc(T.stk) + '</div><div class="stk g"></div>') +
-      '</div>' + ['wx', 'cal', 'todo', 'aut', 'ent', 'pw', 'stk'].map(i => '<datalist id="ncce-' + i + '"></datalist>').join('');
+      '</div>' + ['wx', 'cal', 'todo', 'aut', 'ent', 'pw', 'stk', 'rem'].map(i => '<datalist id="ncce-' + i + '"></datalist>').join('');
     this._built = true; this._openIdx = -1;
     this.addEventListener('click', e => this._onClick(e));
     this.addEventListener('change', e => this._onField(e, true));
@@ -1968,6 +2112,7 @@ class NeonCalendarCardEditor extends HTMLElement {
       const h = ids.filter(f).map(i => '<option value="' + nccEsc(i) + '">').join(''); if (d._h !== h) { d.innerHTML = h; d._h = h; } };
     put('wx', /^weather\./); put('cal', /^calendar\./); put('todo', /^todo\./); put('aut', /^automation\./); put('ent', /^(calendar|todo)\./);
     put('pw', i => i.startsWith('sensor.') && ['W', 'kW'].includes(S[i].attributes.unit_of_measurement));
+    put('rem', i => i.startsWith('sensor.') && Array.isArray(S[i].attributes.calendars) && S[i].attributes.store != null);
     put('stk', i => i.startsWith('sensor.') && S[i].attributes.regularMarketPrice != null);
   }
   _ent(i){ const x = this._config.entities[i]; return typeof x === 'string' ? { entity:x } : Object.assign({}, x || {}); }
