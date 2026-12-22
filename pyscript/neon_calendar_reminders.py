@@ -209,19 +209,20 @@ async def _traiter(agenda, reglages, now):
             continue
         jour = not isinstance(ev.start, datetime)
         choix = _choix(agenda, ev, reglages)
-        base = f"{pre}{ev.uid}|{debut.isoformat()}|"
+        # two keys: some calendars give an event a new uid at each sync, others let its title be edited
+        bases = (f"{pre}{ev.uid}|{debut.isoformat()}|", f"{pre}{agenda}|{debut.isoformat()}|{ev.summary}|")
         if "v" in choix:
             h = dt_util.start_of_local_day(debut.date() - timedelta(days=1)).replace(hour=EVENING_HOUR)
             if h > now:
                 a_venir.append(h)
-            elif debut.date() == demain and base + "v" not in envoyes:
-                veille.append((debut, jour, ev, base + "v"))
+            elif debut.date() == demain and not [b for b in bases if b + "v" in envoyes]:
+                veille.append((debut, jour, ev, bases))
         if jour:
             continue
         minutes = [int(c) for c in choix if c.isdigit() and int(c) > 0]
         dus = [m for m in minutes if debut - timedelta(minutes=m) <= now]
         a_venir += [debut - timedelta(minutes=m) for m in minutes if m not in dus]
-        neufs = [m for m in dus if base + str(m) not in envoyes]
+        neufs = [m for m in dus if not [b for b in bases if b + str(m) in envoyes]]
         if not neufs:
             continue
         frais = now - (debut - timedelta(minutes=min(neufs))) <= LATE_MAX
@@ -242,18 +243,22 @@ async def _traiter(agenda, reglages, now):
                     continue
             log.info(f"{LOG} {'sent' if actif else 'dry run'}: {titre}, start {debut.isoformat()}")
         for m in neufs:
-            envoyes[base + str(m)] = debut.isoformat()
+            for b in bases:
+                envoyes[b + str(m)] = debut.isoformat()
     if veille:
         T = CFG["texts"]
         lignes = [T["line"].format(T["all_day"] if j else d.strftime("%H:%M"), ev.summary) + _lieu(ev)
                   for d, j, ev, k in veille]
         try:
             if actif:
-                await _envoyer("ncc_tomorrow_" + slugify(agenda), T["tomorrow"], "\n".join(lignes),
+                # one id per batch: an event added after 18:00 must not replace the first notification.
+                # Built from the first event, so a retry keeps the same id.
+                await _envoyer("ncc_tomorrow_" + slugify(veille[0][3][1]), T["tomorrow"], "\n".join(lignes),
                                dt_util.start_of_local_day(demain + timedelta(days=1)))
             log.info(f"{LOG} {'sent' if actif else 'dry run'}: day before, {len(veille)} event(s)")
             for d, j, ev, k in veille:
-                envoyes[k] = d.isoformat()
+                for b in k:
+                    envoyes[b + "v"] = d.isoformat()
         except Exception as err:
             log.error(f"{LOG} day-before send failed, retry in 1 min: {err}")
     return min(a_venir) if a_venir else None
@@ -315,7 +320,13 @@ async def neon_calendar_reminders_cleanup():
     now = dt_util.now()
     vivants = set()
     for ent in list(hass.data[CAL_DATA].entities):
-        for ev in await ent.async_get_events(hass, now, now + timedelta(days=400)):
+        try:
+            evs = await ent.async_get_events(hass, now, now + timedelta(days=400))
+        except Exception as err:
+            # its living events are unknown: removing anything could delete a setting still in use
+            log.warning(f"{LOG} cleanup skipped, {ent.entity_id} unreadable: {err}")
+            return
+        for ev in evs:
             vivants.add(ev.uid)
     ent = hass.data[TODO_DATA].get_entity(CFG["store"])
     if ent is None:
