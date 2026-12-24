@@ -1,7 +1,7 @@
 /* neon-calendar-card — agenda néon pour Home Assistant (calendar.* + todo.*)
  * Compact dépliable (Semaine / Mois, dans la card ou en fenêtre), données par abonnements WebSocket.
  */
-const NCC_VERSION = '0.8.1';
+const NCC_VERSION = '0.8.2';
 
 const NCC_IS_IPAD = /iPad/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -2047,6 +2047,7 @@ class NeonCalendarCardEditor extends HTMLElement {
       tag + ' .w{ display:flex; flex-direction:column; gap:10px; }' +
       tag + ' .f{ display:flex; align-items:center; gap:8px; font-size:13px; }' +
       tag + ' .f > span{ flex:0 0 42%; color:var(--secondary-text-color); }' +
+      tag + ' .f input[type=number]::-webkit-inner-spin-button{ opacity:1; }' +
       tag + ' .f input, ' + tag + ' .f select{ flex:1; min-width:0; box-sizing:border-box; padding:6px 8px; border-radius:6px; font:inherit;' +
         ' color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); }' +
       tag + ' .f input[type=checkbox]{ flex:none; }' +
@@ -2208,6 +2209,65 @@ class NeonCalendarCardEditor extends HTMLElement {
     this._set(k, v);
   }
 }
+// Champs numériques à flèches : clé → { base, pas, min, max, px }.
+// base = valeur réelle quand le champ est vide (nombre, ou fonction de n(clé) pour un défaut qui dépend d'un autre champ).
+// px = CSS posé tel quel par la card : un nombre nu reçoit l'unité.
+// Une valeur en em, rem ou clamp() garde un champ texte : un type=number l'afficherait vide.
+((Editor, table) => {
+  const P = Editor.prototype, NB = /^\s*(-?(?:\d+\.?\d*|\.\d+))\s*(?:px)?\s*$/;
+  const nb = v => { const m = NB.exec(v ?? ''); return m ? +m[1] : null; };
+  const cle = el => (el.dataset.section ? el.dataset.section + '.' : '') + (el.dataset.key || el.dataset.k || '');
+  const def = k => table[k] || table[k.replace(/\.\d+\./, '.*.')];
+  const champs = ed => [...(ed.shadowRoot || ed).querySelectorAll('input')].filter(el => /^(text|number)$/.test(el.type) && def(cle(el)));
+  const libre = el => el.getRootNode().activeElement !== el;
+  const base = (ed, k) => {
+    const b = def(k)?.base;
+    return typeof b === 'function' ? b(q => nb(champs(ed).find(el => cle(el) === q)?.value) ?? base(ed, q), ed) : b;
+  };
+  const montre = ed => champs(ed).filter(libre).forEach(el => {
+    const k = cle(el), d = def(k), v = String(el.value).trim(), n = nb(v);
+    el.type = v && n === null ? 'text' : 'number';
+    if (d.pas != null) el.step = d.pas;
+    if (d.min != null) el.min = d.min;
+    if (d.max != null) el.max = d.max;
+    el.value = n ?? v;
+    if (d.base != null) el.placeholder = base(ed, k);
+  });
+  // champ vide : les flèches partent du défaut affiché, pas de zéro
+  const amorce = (ed, el) => {
+    if (el?.type !== 'number' || el.value !== '' || el.validity.badInput) return;
+    const b = base(ed, cle(el)) ?? nb(el.placeholder);
+    if (b != null) { el.value = b; el._amorce = true; }
+  };
+  const branche = ed => {
+    if (ed._fleches) return;
+    ed._fleches = true;
+    const r = ed.shadowRoot || ed;
+    r.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.offsetX > e.target.offsetWidth - 28) amorce(ed, e.target); }, true);
+    r.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') amorce(ed, e.target); }, true);
+    r.addEventListener('input', e => { e.target._amorce = false; }, true);
+    const annule = e => { if (e.target._amorce) { e.target.value = ''; e.target._amorce = false; } };
+    r.addEventListener('pointerup', annule, true);
+    r.addEventListener('focusout', e => { annule(e); setTimeout(() => montre(ed)); });
+  };
+  for (const m of ['_render', '_renderEditor', '_build', '_syncValues', '_sync', '_buildEditor', '_syncEditor']) {
+    const f = P[m];
+    if (f) P[m] = function (...a) {
+      champs(this).filter(libre).forEach(el => { el.type = 'text'; });
+      const r = f.apply(this, a);
+      branche(this); montre(this);
+      return r;
+    };
+  }
+  if (Object.values(table).some(d => d.px)) {
+    const f = P._set;
+    P._set = function (k, v, ...a) { return f.call(this, k, def(k)?.px && v !== '' && nb(v) !== null ? nb(v) + 'px' : v, ...a); };
+  }
+})(NeonCalendarCardEditor, {
+  reminder_default: { pas: 5 },
+  power_low: { pas: 10 },
+  power_high: { pas: 10 },
+});
 if (!customElements.get('neon-calendar-card-editor')) customElements.define('neon-calendar-card-editor', NeonCalendarCardEditor);
 
 if (!customElements.get('neon-calendar-card')) customElements.define('neon-calendar-card', NeonCalendarCard);
