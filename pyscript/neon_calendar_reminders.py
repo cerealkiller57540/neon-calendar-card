@@ -471,7 +471,8 @@ async def _traiter(agenda, reglages, now):
             continue
         frais = now - (debut - timedelta(minutes=min(neufs))) <= LATE_MAX
         # late by more than 10 min (event added late, HA stopped): only if no other reminder would come
-        seul = len(dus) == len(minutes) and len(neufs) == len(dus)
+        # and the one closest to the start was not sent
+        seul = len(dus) == len(minutes) and min(neufs) == min(dus)
         if frais or seul:
             reste = round((debut - now).total_seconds() / 60)
             T = CFG["texts"]
