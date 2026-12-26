@@ -41,6 +41,7 @@ Folded, the card shows what comes next and the next few days. A tap unfolds it i
 - **Event details**: tap an event to read it, edit it or delete it, including "this event" or "this and following" for recurring events, when the calendar allows it. Read-only calendars stay read-only.
 - **Tasks**: tick them off from the card; tasks with a due date appear on their day.
 - **Reminders** (optional): open an event and pick its reminders (15 min, 30 min, 1 h, 2 h, the day before at 6 PM, or none), with the [reminder script](#-per-event-reminders); the card shows when they will come. When adding, type `remind 30 min` or `no reminder`. The simpler [reminder blueprint](#-reminder-blueprint-tags-only) reads only that tag.
+- **Google Maps links and time to leave**: paste a Google Maps link in the location and the event window gives a link to the directions. With the [reminder script](#-time-to-leave), it also shows the name of the place, the drive time and a Waze link, and offers a *Travel* reminder that tells you when to leave, traffic included.
 - **Sources at a glance**: unfolded, the card lists its calendars and lists. Each one shows when fresh data last arrived, a red warning when Home Assistant cannot read it, and a ⟳ button that asks a synced calendar (ICS, Google, CalDAV…) to reload now.
 - **Birthdays and bin days**: events from [Life Events](https://github.com/calebgab/ha-life-events) read as *🎂 Sarah · turns 40* or *💍 Tom · 12 years*; events from [Waste Collection Schedule](https://github.com/mampfes/hacs_waste_collection_schedule) get an icon and a colour per bin type (🗑 ♻ 📰 🍾 🍂…), guessed from the type name in English, French, German, Swedish or Dutch.
 - **Suggested slots** (optional): dashed, translucent blocks drawn from the hourly forecast (rain expected, a sunny window, morning frost) and from your habits (an event that came back at the same time 3 of the last 4 weeks). A click fills the add field; nothing is written until you confirm.
@@ -159,6 +160,24 @@ The sensor's state is `actif` and its `calendars` attribute lists the calendars 
 Which reminder applies: the choice made in the card, then a `remind:N` tag in the description, then the calendar's default. Reminders of the same evening are grouped in one *Tomorrow* message per calendar. A reminder whose time has passed by more than 10 minutes (Home Assistant was stopped, or the event was added late) is still sent if it is the only one the event would get. Settings of events gone for 40 days are removed from the list at night.
 
 **Coming from the blueprint?** Disable the blueprint automation, or every reminder comes twice. Calendars without `defaults` get no reminder at all (the blueprint gave 15 minutes): list them. `reminder_automation` is no longer needed. Typed reminders keep working: with the script, `remind 15 min` is always written, even when it equals `reminder_default`.
+
+### 🚗 Time to leave
+
+An event whose location holds a Google Maps link (`maps.app.goo.gl/…` or a full link) gets one more choice, *Travel*. On the day, the script asks Waze for the drive from home and sends a message such as *Leave at 14:33 · 1 h 30 min drive (142 km), to be there 15 min early*, with a link that opens Waze. By default it aims for 15 minutes early and warns you 15 minutes before it is time to leave.
+
+It needs the **Waze Travel Time** integration (Settings → Devices & services → Add integration; any route will do, the script only uses its action). Without it, the card still shows the directions, but no place name, drive time or *Travel* choice.
+
+| Setting | Default | Description |
+|---|---|---|
+| `travel` | `true` | `false` removes the *Travel* choice |
+| `travel_margin` | `15` | Minutes to be there before the start |
+| `travel_notice` | `15` | Minutes between the message and the time to leave |
+| `travel_origin` | `zone.home` | Entity with a latitude and a longitude to leave from |
+| `travel_region` | `eu` | Waze region: `eu`, `us`, `na`, `il` or `au` |
+
+If Waze does not answer, the message uses the last known drive time, or a rough estimate from the distance, and says so. A few Google Maps links do not hold the position of the place: the card tells you, and the message then comes 2 hours before the start, without a drive time.
+
+What leaves your network: the map link goes to Google, and the coordinates of your origin and of the place go to Waze. Only Google Maps addresses are ever opened.
 
 ## 🔔 Reminder blueprint (tags only)
 
