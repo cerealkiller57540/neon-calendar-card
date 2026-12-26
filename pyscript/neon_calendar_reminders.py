@@ -431,7 +431,14 @@ async def _traiter(agenda, reglages, now):
     lu = _etat["lus"].get(agenda)
     plateforme = getattr(getattr(ent, "platform", None), "platform_name", "")
     if lu is None or plateforme in LOCAL_PLATFORMS or now - lu[0] >= timedelta(minutes=CFG["refresh_minutes"]):
-        lu = (now, await ent.async_get_events(hass, now, now + timedelta(days=60)))
+        try:
+            lu = (now, await ent.async_get_events(hass, now, now + timedelta(days=60)))
+        except Exception as err:
+            if lu is None:
+                raise
+            # reminders keep going on the last known list; the new date spaces out the next read as well
+            log.error(f"{LOG} {agenda} unreadable, last known events used: {err}")
+            lu = (now, lu[1])
         _etat["lus"][agenda] = lu
     evs = lu[1]
     envoyes = _etat["envoyes"]
