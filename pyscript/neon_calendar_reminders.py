@@ -65,14 +65,16 @@ TEXTS = {
            "road": "{} drive ({} km), to be there {} min early", "late": "{} drive ({} km), arrival around {}",
            "old": "Waze not answering: drive time known at {}", "usual": "Waze not answering: drive time read earlier",
            "guess": "Waze not answering: rough estimate from the distance",
-           "nolink": "Drive time unknown: the map link could not be read"},
+           "nolink": "Drive time unknown: the map link could not be read",
+           "noroad": "Drive time unknown: Waze is not answering"},
     "fr": {"in": "📅 Rendez-vous dans {}", "tomorrow": "📅 Demain", "all_day": "Toute la journée",
            "name": "Rappels d'agenda", "line": "{} : {}", "hm": "{} h {:02d}", "clock": "%H h %M",
            "leave": "🚗 Pars à {}", "leave_now": "🚗 Pars maintenant", "blind": "🚗 Pense à partir",
            "road": "{} de route ({} km), pour arriver {} min en avance", "late": "{} de route ({} km), arrivée vers {}",
            "old": "Waze ne répond pas : durée connue à {}", "usual": "Waze ne répond pas : durée lue précédemment",
            "guess": "Waze ne répond pas : estimation d'après la distance",
-           "nolink": "Durée de route inconnue : lien de carte illisible"},
+           "nolink": "Durée de route inconnue : lien de carte illisible",
+           "noroad": "Durée de route inconnue : Waze ne répond pas"},
 }
 # the card computes and labels « v » as 18:00 the day before: not a setting, or the card would be wrong
 EVENING_HOUR = 18
@@ -356,7 +358,7 @@ def _trajet(ev, debut, lien):
     else:
         est = _estimation(lieu) if lieu.get("lat") is not None else None
         if est is None:
-            return None, None, T["nolink"], debut - TRAVEL_BLIND
+            return None, None, T["nolink" if lieu.get("lat") is None else "noroad"], debut - TRAVEL_BLIND
         n, km, note = est[0], est[1], T["guess"]
     return n, km, note, debut - timedelta(minutes=n + CFG["travel_margin"] + CFG["travel_notice"])
 
@@ -624,7 +626,8 @@ async def neon_calendar_reminders_travel():
         pas = 60 if reste > timedelta(hours=6) else 15 if reste > timedelta(hours=1) else 5
         if route and now - datetime.fromisoformat(route["le"]) < timedelta(minutes=pas, seconds=-20):
             continue
-        partir = debut - timedelta(minutes=n + CFG["travel_margin"])
+        # travel_origin may have no coordinates (an address, a tracker without GPS): no estimate before Waze answers
+        partir = quand if n is None else debut - timedelta(minutes=n + CFG["travel_margin"])
         try:
             n, km = await _waze(lieu, (partir - now).total_seconds() / 60)
         except Exception as err:
