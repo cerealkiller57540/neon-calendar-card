@@ -422,6 +422,12 @@ async def _envoyer(nid, titre, texte, fin):
         log.error(f"{LOG} send failed: {r}")
 
 
+async def _evenements(ent, now, jours):
+    """Raises after 20 s: a calendar that never answers would stop every reminder, runs do not overlap."""
+    async with asyncio.timeout(20):
+        return await ent.async_get_events(hass, now, now + timedelta(days=jours))
+
+
 async def _traiter(agenda, reglages, now):
     """Sends what is due for one calendar; returns the next reminder time, None without one, False if missing."""
     ent = hass.data[CAL_DATA].get_entity(agenda)
@@ -432,12 +438,12 @@ async def _traiter(agenda, reglages, now):
     plateforme = getattr(getattr(ent, "platform", None), "platform_name", "")
     if lu is None or plateforme in LOCAL_PLATFORMS or now - lu[0] >= timedelta(minutes=CFG["refresh_minutes"]):
         try:
-            lu = (now, await ent.async_get_events(hass, now, now + timedelta(days=60)))
+            lu = (now, await _evenements(ent, now, 60))
         except Exception as err:
             if lu is None:
                 raise
             # reminders keep going on the last known list; the new date spaces out the next read as well
-            log.error(f"{LOG} {agenda} unreadable, last known events used: {err}")
+            log.error(f"{LOG} {agenda} unreadable, last known events used: {type(err).__name__} {err}")
             lu = (now, lu[1])
         _etat["lus"][agenda] = lu
     evs = lu[1]
@@ -542,7 +548,7 @@ async def neon_calendar_reminders_minute():
         try:
             p = await _traiter(agenda, reglages, now)
         except Exception as err:
-            log.error(f"{LOG} {agenda} unreadable: {err}")
+            log.error(f"{LOG} {agenda} unreadable: {type(err).__name__} {err}")
             continue
         if p is False:
             continue
@@ -662,10 +668,10 @@ async def neon_calendar_reminders_cleanup():
     vivants = set()
     for ent in list(hass.data[CAL_DATA].entities):
         try:
-            evs = await ent.async_get_events(hass, now, now + timedelta(days=400))
+            evs = await _evenements(ent, now, 400)
         except Exception as err:
             # its living events are unknown: removing anything could delete a setting still in use
-            log.warning(f"{LOG} cleanup skipped, {ent.entity_id} unreadable: {err}")
+            log.warning(f"{LOG} cleanup skipped, {ent.entity_id} unreadable: {type(err).__name__} {err}")
             return
         for ev in evs:
             vivants.add(ev.uid)
