@@ -1,7 +1,7 @@
 /* neon-calendar-card — agenda néon pour Home Assistant (calendar.* + todo.*)
  * Compact dépliable (Semaine / Mois, dans la card ou en fenêtre), données par abonnements WebSocket.
  */
-const NCC_VERSION = '0.10.4';
+const NCC_VERSION = '0.10.5';
 
 const NCC_IS_IPAD = /iPad/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -11,7 +11,7 @@ const NCC_D = 864e5, NCC_MIN = 6e4;
 // défauts validés au banc (29/11) : les mêmes valeurs servent de défauts aux champs de l'éditeur
 const NCC_DEF = { compact_days:3, compact_max:3, hour_h:40, radius:7, fill:0.13, glow:14, edge:3,
   now_glow:13, density:1.10, progress_h:9, expand:'inline', pulse:0.5, scan:0.6, default_view:'week', reminder_default:15,
-  ambient:0.6, chameleon:0.5, weather_tint:0.5, grain:0.08, blur:0, power_low:1500, power_high:4500, ghost:0.45,
+  ambient:0.6, chameleon:0.5, weather_tint:0.5, grain:0.08, blur:0, power_low:1500, power_high:4500, ghost:0.75,
   // ligne de rappel : valeurs réglées à l'œil au banc (20/12/2026), ne pas les rechoisir au jugé
   reminder_glow:7, reminder_fill:0.16, reminder_radius:7, reminder_size:13 };
 // choix de rappel : minutes avant le début, « v » = la veille au soir, « 0 » = aucun
@@ -142,16 +142,33 @@ function nccColor(c){
   if (/^--[\w-]+$/.test(c)) return 'var(' + c + ')';
   return null;
 }
+// couleur et nature d'un calendrier : une seule règle pour la card et les pastilles de l'éditeur
+function nccIsHol(hass, x){
+  if (x.holiday != null) return !!x.holiday;
+  const e = hass && hass.entities && hass.entities[x.entity];
+  return !!(e && e.platform === 'holiday');
+}
+function nccCalColor(x, i, hol, reg){ return nccColor(x.color) || (hol ? 'var(--ncc-dis)' : reg || NCC_PAL[i % NCC_PAL.length]); }
 
+const NCC_VARS = '--ncc-cy: var(--rgb-primary-color, 0,229,255); --ncc-uv: var(--rgb-accent-color, 124,77,255); --ncc-grn: var(--rgb-success-color, 74,242,161); --ncc-amb: var(--rgb-warning-color, 255,173,51); --ncc-red: var(--rgb-error-color, 255,61,80); --ncc-dis: var(--rgb-primary-text-color, 140,135,160);';
 const NCC_CSS_VARS = `
 :host{
-  --ncc-cy: var(--rgb-primary-color, 0,229,255); --ncc-uv: var(--rgb-accent-color, 124,77,255);
-  --ncc-grn: var(--rgb-success-color, 74,242,161); --ncc-amb: var(--rgb-warning-color, 255,173,51);
-  --ncc-red: var(--rgb-error-color, 255,61,80); --ncc-dis: var(--rgb-disabled-color, 140,135,160);
-  --page-fg: var(--primary-text-color, #cfc4e8); --note: var(--secondary-text-color, #8b7fa8);
+  ${NCC_VARS}
+  --page-fg: var(--primary-text-color, #cfc4e8);
+  /* un texte se dérive de la couleur de texte du thème : ses couleurs primaire, secondaire et désactivée sont trop sombres pour écrire */
+  --note: color-mix(in srgb, var(--page-fg) 74%, transparent); --cy-t: color-mix(in srgb, rgb(var(--ncc-cy)) 40%, var(--page-fg));
   --hair: rgba(var(--ncc-uv),.2); --page-bg: var(--card-background-color, var(--ha-card-background, #0a0810));
   --f-disp: var(--ncc-font-display, 'Orbitron','Eurostile','Bahnschrift','DIN Alternate',system-ui,sans-serif);
   --f-mono: var(--ncc-font-mono, 'JetBrains Mono','Cascadia Mono','Consolas','SF Mono',ui-monospace,monospace);
+}
+/* sur chaque élément et pas sur :host : --c est posé par les descendants */
+*{ --ct:color-mix(in srgb, rgb(var(--c)) 65%, var(--page-fg)); }
+/* thème sombre : on monte la seule luminosité, le mélange avec un texte cyan ternit la teinte */
+@supports (color:oklch(from red max(l, .76) c h)){
+  :host([data-dark]) *{ --ct:oklch(from rgb(var(--c)) max(l, .76) c h); }
+  :host([data-dark]) .tk .st em{ color:oklch(from rgb(var(--d)) max(l, .77) c h); }
+  :host([data-dark]) .evd-f .dl{ color:oklch(from rgb(var(--ncc-red)) max(l, .77) c h); }
+  :host([data-dark]) .cd{ color:oklch(from rgb(var(--ncc-amb)) max(l, .78) c h); }
 }`;
 
 const NCC_CSS_CARD = `
@@ -165,7 +182,7 @@ const NCC_CSS_COMP = `
   padding:12px 12px 8px; display:flex; flex-direction:column; gap:8px; min-width:0;
   font:12px/1.5 var(--f-mono); color:var(--page-fg); position:relative; box-sizing:border-box; }
 .nc-title{ font-family:var(--f-disp); font-weight:700; font-size:13px; letter-spacing:.18em;
-  color:rgb(var(--ncc-cy)); text-shadow:0 0 8px rgba(var(--ncc-cy),.55); white-space:nowrap;
+  color:var(--cy-t); text-shadow:0 0 8px rgba(var(--ncc-cy),.9); white-space:nowrap;
   animation:flick 11s linear infinite; animation-delay:var(--ph0); }
 @keyframes flick{ 0%,91%,93.5%,95%,100%{ opacity:1; } 92%,94.5%{ opacity:.35; text-shadow:none; } }
 .nc-views{ display:flex; gap:2px; padding:2px; border-radius:8px; border:1px solid var(--hair); flex:none; }
@@ -173,33 +190,33 @@ const NCC_CSS_COMP = `
 .nc-nav > span{ min-width:10em; text-align:center; font:500 11px var(--f-disp); letter-spacing:.06em; color:var(--page-fg); }
 .nc-nav > span::first-letter{ text-transform:uppercase; }
 .nc-nav button{ flex:none; min-width:32px; height:28px; padding:0 8px; border-radius:7px; cursor:pointer; font:500 11px/1 var(--f-disp);
-  border:1px solid rgba(var(--ncc-cy),.35); background:rgba(var(--ncc-cy),.06); color:rgb(var(--ncc-cy)); }
+  border:1px solid rgba(var(--ncc-cy),.35); background:rgba(var(--ncc-cy),.06); color:var(--cy-t); }
 .nc-nav button:hover{ background:rgba(var(--ncc-cy),.18); }
 .nc-nav button:focus-visible{ outline:2px solid rgb(var(--ncc-cy)); outline-offset:1px; }
 .nc-nav .ko{ font-size:10.5px; color:rgb(var(--ncc-red)); }
-.nc-views b{ font:500 9.5px var(--f-disp); letter-spacing:.08em; padding:4px 7px; border-radius:6px; color:var(--note); cursor:pointer; }
+.nc-views b{ font:700 10px var(--f-disp); letter-spacing:.08em; padding:4px 7px; border-radius:6px; color:var(--note); cursor:pointer; }
 .nc-add{ display:flex; flex-direction:column; gap:6px; margin:8px 0 4px; }
 .nc-in{ display:flex; gap:6px; align-items:stretch; }
-.nc-plus{ flex:none; width:32px; border-radius:8px; border:1px solid rgba(var(--ncc-cy),.45); background:rgba(var(--ncc-cy),.08);
-  color:rgb(var(--ncc-cy)); font:600 18px/1 var(--f-mono); cursor:pointer; padding:0; }
+.nc-plus{ flex:none; width:32px; border-radius:8px; border:1px solid rgba(var(--ncc-cy),.95); background:rgba(var(--ncc-cy),.28);
+  color:var(--cy-t); font:600 18px/1 var(--f-mono); cursor:pointer; padding:0; }
 .nc-plus:hover, .nc-plus:focus-visible{ outline:none; background:rgba(var(--ncc-cy),.16); box-shadow:0 0 10px rgba(var(--ncc-cy),.4); }
-.nc-add input{ flex:1; min-width:0; width:100%; box-sizing:border-box; padding:7px 10px; border-radius:8px; border:1px solid rgba(var(--ncc-cy),.35);
-  background:rgba(var(--ncc-cy),.05); color:var(--page-fg); font:12px var(--f-mono); }
-.nc-add input::placeholder{ color:var(--note); opacity:.6; font-style:italic; }
+.nc-add input{ flex:1; min-width:0; width:100%; box-sizing:border-box; padding:7px 10px; border-radius:8px; border:1px solid rgba(var(--ncc-cy),.85);
+  background:rgba(var(--ncc-cy),.1); color:var(--page-fg); font:12px var(--f-mono); }
+.nc-add input::placeholder{ color:var(--note); opacity:1; font-style:italic; }
 .nc-add input:focus-visible{ outline:none; box-shadow:0 0 0 1px rgb(var(--ncc-cy)),0 0 10px rgba(var(--ncc-cy),.4); }
 .nc-prev{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11px; padding:6px 9px; border-radius:8px;
   border:1px dashed rgba(var(--c),.6); background:rgba(var(--c),.07); color:var(--page-fg); }
 .nc-prev .k{ color:var(--note); }
 .nc-prev .warn{ color:rgb(var(--ncc-amb)); }
 .nc-prev button{ margin-left:auto; font:500 10px var(--f-disp); letter-spacing:.08em; cursor:pointer; padding:4px 10px; border-radius:6px;
-  border:1px solid rgb(var(--c)); background:rgba(var(--c),.15); color:rgb(var(--c)); }
+  border:1px solid rgb(var(--c)); background:rgba(var(--c),.15); color:var(--ct); }
 .nc-prev button:disabled{ opacity:.5; cursor:default; }
-.nc-views b.on{ color:rgb(var(--ncc-cy)); background:rgba(var(--ncc-cy),.12); box-shadow:0 0 6px rgba(var(--ncc-cy),.35) inset; }
+.nc-views b.on{ color:var(--page-fg); background:rgba(var(--ncc-cy),.2); box-shadow:inset 0 -2px 0 currentColor, 0 0 8px rgba(var(--ncc-cy),.6); }
 
 .now{ display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:3px 10px; align-items:baseline;
   padding:8px 10px; border-radius:var(--r); background:rgba(var(--c),var(--fill));
   border-left:var(--edge) solid rgb(var(--c)); box-shadow:0 0 var(--glow) rgba(var(--c),.35); }
-.now .lb{ font:700 9px var(--f-disp); letter-spacing:.14em; color:rgb(var(--c)); }
+.now .lb{ font:700 10px var(--f-disp); letter-spacing:.14em; color:var(--ct); }
 .now .tt{ font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .now .tm{ font-variant-numeric:tabular-nums; color:var(--note); font-size:11px; white-space:nowrap; }
 .nc{ background-image:radial-gradient(120% 90% at 0% 0%, rgba(var(--acc,0,0,0),calc(.16*var(--cham,0))), transparent 62%),
@@ -216,7 +233,7 @@ const NCC_CSS_COMP = `
 .now .tk{ grid-column:1/-1; display:flex; align-items:center; gap:4px 14px; font-size:10.5px; min-width:0;
   color:var(--note); font-variant-numeric:tabular-nums; padding-top:3px; border-top:1px dashed var(--hair); }
 .now.tko .tk{ border-top:0; padding-top:0; }
-.tk .mk{ display:inline-flex; align-items:center; gap:5px; font-family:var(--f-disp); font-size:9px; letter-spacing:.12em; white-space:nowrap; }
+.tk .mk{ display:inline-flex; align-items:center; gap:5px; font-family:var(--f-disp); font-size:10px; font-weight:700; letter-spacing:.12em; white-space:nowrap; }
 .tk .mk i{ width:6px; height:6px; border-radius:50%; background:var(--note); opacity:.5; }
 .tk.open .mk i{ background:rgb(var(--ncc-grn)); opacity:1; box-shadow:0 0 6px rgb(var(--ncc-grn)); animation:blip 2.2s ease-in-out infinite; animation-delay:var(--ph0); }
 .tk.pre .mk i{ background:rgb(var(--ncc-amb)); opacity:.9; box-shadow:0 0 5px rgb(var(--ncc-amb)); }
@@ -227,9 +244,7 @@ const NCC_CSS_COMP = `
 .tk .st .nm{ overflow:hidden; text-overflow:ellipsis; min-width:2.5em; }
 .tk .st b, .tk .st em{ flex:none; }
 .tk .st b{ color:var(--page-fg); font-weight:500; }
-.tk .st em{ font-style:normal; color:rgb(var(--d)); text-shadow:0 0 4px rgba(var(--d),.6); }
-.tk.open .st, .tk:not(.open):not(.pre):not(.shut) .st{ opacity:1; }
-.tk.pre .st, .tk.shut .st{ opacity:.7; }
+.tk .st em{ font-style:normal; font-weight:700; color:rgb(var(--d)); }
 .tk .st.tick em{ animation:tkf 1.2s ease-out; }
 @keyframes tkf{ 0%{ background:rgba(var(--d),.35); } 100%{ background:transparent; } }
 .tk.in .ss{ animation:tkin .7s ease-out both; animation-delay:var(--age); }
@@ -256,12 +271,12 @@ const NCC_CSS_COMP = `
 /* ── semaine ── */
 .wk{ display:grid; grid-template-columns:30px repeat(7,minmax(0,1fr)); font-size:10px; border-radius:var(--r);
   background:radial-gradient(circle at 50% 18%, rgba(var(--ncc-uv),.09), transparent 62%); }
-.wk .dh{ text-align:center; font:500 9px var(--f-disp); letter-spacing:.06em; color:var(--note); padding:2px 0 4px; }
-.wk .dh.today{ color:rgb(var(--ncc-cy)); text-shadow:0 0 6px rgba(var(--ncc-cy),.6); }
+.wk .dh{ text-align:center; font:700 10px var(--f-disp); letter-spacing:.06em; color:var(--note); padding:2px 0 4px; }
+.wk .dh.today{ color:var(--cy-t); text-shadow:0 0 6px rgba(var(--ncc-cy),.6); }
 .wk .dh big{ display:block; font-size:13px; font-weight:700; }
 .wk .dh.today big{ animation:dayglow 4s ease-in-out infinite; animation-delay:var(--ph0); }
 @keyframes dayglow{ 50%{ text-shadow:0 0 calc(6px + 10px*var(--pulse)) rgba(var(--ncc-cy),.9); } }
-.wk .dh.hol{ color:rgb(var(--ncc-dis)); }
+.wk .dh.hol{ color:var(--page-fg); }
 .wk .ad{ min-height:18px; padding:2px 1px; display:flex; flex-direction:column; gap:2px; border-bottom:1px solid var(--hair); min-width:0; }
 .chip{ font-size:9.5px; line-height:1.3; padding:1px 4px; border-radius:calc(var(--r)*.6);
   background:rgba(var(--c),calc(var(--fill) + .08)); border-left:2px solid rgb(var(--c));
@@ -270,7 +285,7 @@ const NCC_CSS_COMP = `
 .chip.task.done::before{ content:"☑ "; }
 .hrs{ position:relative; }
 .hrs .hl{ position:absolute; left:0; right:0; border-top:1px solid var(--hair); }
-.hrs .hn{ position:absolute; right:4px; transform:translateY(-50%); color:var(--note); font-variant-numeric:tabular-nums; font-size:9px; white-space:nowrap; }
+.hrs .hn{ position:absolute; right:4px; transform:translateY(-50%); color:var(--note); font-variant-numeric:tabular-nums; font-size:10px; white-space:nowrap; }
 .col{ position:relative; border-left:1px solid var(--hair); }
 .col .hl{ position:absolute; left:0; right:0; border-top:1px solid var(--hair); }
 .col.today{ background:rgba(var(--ncc-cy),.035); overflow:hidden; }
@@ -318,8 +333,8 @@ const NCC_CSS_COMP = `
 
 /* ── agenda : 7 jours glissants, tâches mêlées aux événements ── */
 .ag{ display:flex; flex-direction:column; gap:calc(10px*var(--dens)); }
-.ag h4{ margin:0 0 calc(4px*var(--dens)); font:500 9.5px var(--f-disp); letter-spacing:.14em; color:var(--note); text-transform:uppercase; }
-.ag h4.today{ color:rgb(var(--ncc-cy)); }
+.ag h4{ margin:0 0 calc(4px*var(--dens)); font:700 10px var(--f-disp); letter-spacing:.14em; color:var(--note); text-transform:uppercase; }
+.ag h4.today{ color:var(--cy-t); }
 .ag h4.late{ color:rgb(var(--ncc-amb)); }
 .row{ display:grid; grid-template-columns:var(--rt,76px) minmax(0,1fr) auto; gap:8px; align-items:center;
   padding:calc(5px*var(--dens)) 8px; border-radius:var(--r); font-size:calc(12px*var(--dens));
@@ -350,16 +365,23 @@ const NCC_CSS_COMP = `
 .row.task.justdone input, .cd-ev.task.justdone input{ animation:tick .6s ease-out; animation-delay:var(--age); }
 @keyframes tick{ 40%{ transform:scale(1.5); filter:drop-shadow(0 0 6px rgb(var(--c))); } }
 .empty{ font-size:11px; color:var(--note); padding:2px 8px; font-style:italic; }
-@container (max-width:420px){ .row{ grid-template-columns:var(--rt2,58px) minmax(0,1fr); } .row .k{ display:none; } }
+@container (max-width:420px){ .row{ grid-template-columns:var(--rt2,72px) minmax(0,1fr); } .row .k{ display:none; } }
 
 /* ── compact ── */
 .nc.cpt[data-cp]{ cursor:pointer; }
 .nc.cpt:focus-visible{ outline:2px solid rgb(var(--ncc-cy)); outline-offset:-2px; border-radius:inherit; }
 .cp-head{ display:flex; align-items:center; gap:8px; min-width:0; }
-.cp-head .d{ font-size:10.5px; color:var(--note); margin-right:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.cp-head .d{ font-size:10.5px; font-weight:700; color:var(--note); margin-right:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .cp-head .d::first-letter{ text-transform:uppercase; }
 .cp-x{ flex:none; width:26px; height:24px; border-radius:7px; cursor:pointer; font-size:13px; line-height:1; padding:0;
-  border:1px solid rgba(var(--ncc-cy),.4); background:rgba(var(--ncc-cy),.07); color:rgb(var(--ncc-cy)); }
+  border:1px solid rgba(var(--ncc-cy),.95); background:rgba(var(--ncc-cy),.28); color:var(--cy-t); }
+/* colonne étroite : les onglets passent sur leur propre ligne, la date reste lisible */
+@container (max-width:460px){
+  .cp-head:has(.nc-views){ flex-wrap:wrap; }
+  .cp-head:has(.nc-views) .d{ flex:1 1 0; }
+  .cp-head .nc-views{ order:1; flex:1 0 100%; }
+  .cp-head .nc-views b{ flex:1; text-align:center; padding:6px 2px; }
+}
 .cp-x:hover{ background:rgba(var(--ncc-cy),.18); box-shadow:0 0 8px rgba(var(--ncc-cy),.35); }
 .cp-late{ display:flex; align-items:center; gap:7px; font-size:11px; color:rgb(var(--ncc-amb)); padding:0 2px; }
 .cp-late i{ width:6px; height:6px; border-radius:50%; background:rgb(var(--ncc-amb)); box-shadow:0 0 6px rgb(var(--ncc-amb));
@@ -371,7 +393,7 @@ const NCC_CSS_COMP = `
 .src i{ flex:none; width:7px; height:7px; border-radius:50%; background:rgb(var(--c)); box-shadow:0 0 6px rgb(var(--c)); }
 .src .sn{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 .src em{ font-style:normal; font-size:9px; color:var(--note); white-space:nowrap; }
-.src .ro{ font:700 8px var(--f-disp); letter-spacing:.06em; padding:1px 4px; border-radius:4px; border:1px solid var(--hair); color:var(--note); }
+.src .ro{ font:700 10px var(--f-disp); letter-spacing:.06em; padding:1px 4px; border-radius:4px; border:1px solid var(--hair); color:var(--note); }
 .src .rf{ border:0; background:none; color:rgb(var(--ncc-amb)); cursor:pointer; padding:0 0 0 2px; font-size:12px; line-height:1; }
 .src .rf:disabled{ cursor:default; }
 .src.syncing .rf{ animation:sp .8s linear infinite; }
@@ -388,20 +410,20 @@ const NCC_CSS_COMP = `
 .cd-day + .cd-day{ border-top:1px solid var(--hair); }
 .cd-dt{ display:flex; flex-direction:column; align-items:center; line-height:1.08; font-family:var(--f-disp); color:var(--note);
   padding-right:9px; border-right:2px solid var(--hair); }
-.cd-dt small{ font-size:8.5px; letter-spacing:.1em; text-transform:uppercase; }
+.cd-dt small{ font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
 .cd-dt b{ font-size:17px; font-weight:700; color:var(--page-fg); }
-.cd-day.today .cd-dt{ color:rgb(var(--ncc-cy)); border-right-color:rgb(var(--ncc-cy)); }
-.cd-day.today .cd-dt b{ color:rgb(var(--ncc-cy)); text-shadow:0 0 8px rgba(var(--ncc-cy),.65); }
-.cd-day.hol:not(.today) .cd-dt b{ color:rgb(var(--ncc-dis)); }
+.cd-day.today .cd-dt{ color:var(--cy-t); border-right-color:rgb(var(--ncc-cy)); }
+.cd-day.today .cd-dt b{ color:var(--cy-t); text-shadow:0 0 8px rgba(var(--ncc-cy),.65); }
+.cd-day.hol:not(.today) .cd-dt b{ color:var(--page-fg); }
 .cd-evs{ display:flex; flex-direction:column; gap:3px; min-width:0; }
 .cd-ev{ display:grid; grid-template-columns:var(--tw,4.2em) minmax(0,1fr); gap:1px 8px; align-items:baseline; min-width:0;
   font-size:12px; line-height:1.35; padding:2px 6px 2px 7px; border-left:2px solid rgb(var(--c)); border-radius:0 var(--r) var(--r) 0; }
 .cd-ev .t{ font-size:10.5px; color:var(--note); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .cd-ev .s{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cd-ev.ad{ background:rgba(var(--c),calc(var(--fill)*.7)); }
-.cd-ev.ad .t{ font:500 8px var(--f-disp); letter-spacing:.08em; text-transform:uppercase; color:rgb(var(--c)); }
+.cd-ev.ad .t{ font:700 10px var(--f-disp); letter-spacing:.08em; text-transform:uppercase; color:var(--ct); }
 .cd-ev.cur{ background:rgba(var(--c),var(--fill)); box-shadow:0 0 var(--glow) rgba(var(--c),.35); }
-.cd-ev.cur .s{ color:rgb(var(--c)); text-shadow:0 0 6px rgba(var(--c),.45); font-weight:700; }
+.cd-ev.cur .s{ color:var(--ct); text-shadow:0 0 6px rgba(var(--c),.45); font-weight:700; }
 .cd-ev .cbar{ grid-column:2; height:3px; border-radius:3px; background:rgba(var(--c),.18); overflow:hidden; margin-top:2px; }
 .cd-ev .cbar b{ display:block; height:100%; background:rgb(var(--c)); box-shadow:0 0 6px rgb(var(--c)); }
 .cd-ev.task label{ display:flex; align-items:center; gap:6px; cursor:pointer; }
@@ -411,11 +433,11 @@ const NCC_CSS_COMP = `
 .cd-more{ font-size:10.5px; color:var(--note); padding-left:9px; }
 .cd-none{ font-size:11.5px; color:var(--note); font-style:italic; padding:2px 0 0 2px; }
 .cd-wx{ text-align:center; font-size:10.5px; color:var(--note); white-space:nowrap; font-variant-numeric:tabular-nums; line-height:1.2; min-width:40px; }
-.cd-wx i{ display:block; font-style:normal; font-size:15px; color:rgb(var(--w)); text-shadow:0 0 6px rgba(var(--w),.6); }
+.cd-wx i{ display:block; font-style:normal; font-size:15px; color:color-mix(in srgb, rgb(var(--w)) 50%, var(--page-fg)); text-shadow:0 0 6px rgba(var(--w),.6); }
 .cd-wx b{ color:var(--page-fg); font-weight:500; }
 .cp-more{ display:flex; justify-content:center; align-items:center; gap:8px; padding:6px 0 2px; border-top:1px dashed var(--hair);
-  font:500 9px var(--f-disp); letter-spacing:.16em; color:var(--note); cursor:pointer; }
-.nc.cpt[data-cp]:hover .cp-more, .cp-more:hover{ color:rgb(var(--ncc-cy)); text-shadow:0 0 6px rgba(var(--ncc-cy),.5); }
+  font:700 10px var(--f-disp); letter-spacing:.16em; color:var(--note); cursor:pointer; }
+.nc.cpt[data-cp]:hover .cp-more, .cp-more:hover{ color:var(--cy-t); text-shadow:0 0 6px rgba(var(--ncc-cy),.5); }
 .xp-in{ animation:xpin .5s ease-out both; animation-delay:var(--age); }
 @keyframes xpin{ 0%{ opacity:0; transform:translateY(-6px); filter:brightness(1.8); } 18%{ opacity:1; } 28%{ opacity:.4; }
   45%{ opacity:1; transform:none; } 100%{ filter:none; } }
@@ -425,16 +447,16 @@ const NCC_CSS_COMP = `
 
 /* ── mois glissant ── */
 .mo{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; }
-.mo .mh{ text-align:center; font:500 8.5px var(--f-disp); letter-spacing:.08em; text-transform:uppercase; color:var(--note); padding-bottom:3px; }
+.mo .mh{ text-align:center; font:700 10px var(--f-disp); letter-spacing:.08em; text-transform:uppercase; color:var(--note); padding-bottom:3px; }
 .mo .mc{ min-height:60px; min-width:0; padding:2px 3px 3px; border-radius:calc(var(--r)*.7); border:1px solid var(--hair);
   display:flex; flex-direction:column; gap:1px; background:rgba(var(--ncc-uv),.025); }
-.mo .mc.out{ opacity:.4; }
+.mo .mc.out{ opacity:.65; }
 .mo .mc.we{ background:rgba(var(--ncc-uv),.06); }
 .mo .mc.hol{ background:repeating-linear-gradient(135deg, rgba(var(--ncc-dis),.12) 0 5px, transparent 5px 10px); }
-.mo .mc.hol .mn{ color:rgb(var(--ncc-dis)); }
+.mo .mc.hol .mn{ color:var(--page-fg); }
 .mo .mc.today{ border-color:rgb(var(--ncc-cy)); box-shadow:inset 0 0 10px rgba(var(--ncc-cy),.3), 0 0 6px rgba(var(--ncc-cy),.35); }
 .mo .mn{ font:700 10px var(--f-disp); color:var(--note); }
-.mo .mc.today .mn{ color:rgb(var(--ncc-cy)); text-shadow:0 0 6px rgba(var(--ncc-cy),.6); }
+.mo .mc.today .mn{ color:var(--cy-t); text-shadow:0 0 6px rgba(var(--ncc-cy),.6); }
 .mo .me{ display:flex; align-items:center; gap:3px; min-width:0; font-size:9px; line-height:1.35; white-space:nowrap; overflow:hidden; }
 .mo .me span{ overflow:hidden; text-overflow:ellipsis; }
 .mo .me i{ flex:none; width:5px; height:5px; border-radius:50%; background:rgb(var(--c)); box-shadow:0 0 4px rgb(var(--c)); }
@@ -475,11 +497,11 @@ const NCC_CSS_OV = `
 .evd :is(input,textarea):focus-visible{ outline:none; border-color:rgb(var(--c)); box-shadow:0 0 8px rgba(var(--c),.45); }
 .evd :is(input,textarea):disabled{ background:transparent; opacity:1; padding-left:0; padding-right:0; }
 .evd-h{ display:flex; align-items:center; gap:8px; margin-bottom:6px; }
-.evd input.evd-t{ flex:1; font:700 14px var(--f-disp); letter-spacing:.04em; color:rgb(var(--c)); text-shadow:0 0 6px rgba(var(--c),.45); }
+.evd input.evd-t{ flex:1; font:700 14px var(--f-disp); letter-spacing:.04em; color:var(--ct); text-shadow:0 0 6px rgba(var(--c),.45); }
 .evd .cp-x{ flex:none; width:26px; height:26px; border-radius:7px; cursor:pointer; font:12px var(--f-mono);
-  border:1px solid rgba(var(--c),.4); background:rgba(var(--c),.07); color:rgb(var(--c)); }
+  border:1px solid rgba(var(--c),.4); background:rgba(var(--c),.07); color:var(--ct); }
 .evd-r{ display:grid; grid-template-columns:18px minmax(0,1fr); gap:8px; align-items:center; padding:3px 0; }
-.evd-r > i{ font-style:normal; text-align:center; color:rgb(var(--c)); opacity:.85; }
+.evd-r > i{ font-style:normal; text-align:center; color:var(--ct); opacity:.85; }
 .evd-when{ display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; }
 .evd-when .tm{ display:inline-flex; align-items:center; gap:4px; }
 .evd-when.ad .tm{ display:none; }
@@ -495,11 +517,11 @@ const NCC_CSS_OV = `
 .evd-sc{ display:flex; gap:3px; margin:8px 0 2px; padding:2px; border:1px solid var(--hair); border-radius:8px; }
 .evd-sc label{ position:relative; flex:1; text-align:center; font-size:10.5px; padding:3px 4px; border-radius:6px; cursor:pointer; color:var(--note); }
 .evd-sc input{ position:absolute; opacity:0; pointer-events:none; }
-.evd-sc label:has(input:checked){ color:rgb(var(--c)); background:rgba(var(--c),.14); box-shadow:inset 0 0 6px rgba(var(--c),.35); }
+.evd-sc label:has(input:checked){ color:var(--ct); background:rgba(var(--c),.14); box-shadow:inset 0 0 6px rgba(var(--c),.35); }
 .evd-sc label:has(input:focus-visible){ outline:1px solid rgb(var(--c)); }
 .evd-r.evd-m{ align-items:start; } .evd-r.evd-m > i{ padding-top:7px; }
 .evd-m > div{ display:flex; flex-wrap:wrap; align-items:center; gap:0 12px; min-height:32px; font-size:11px; color:var(--note); }
-.evd-m a{ display:inline-flex; align-items:center; min-height:32px; font-size:12.5px; color:rgb(var(--c)); text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; }
+.evd-m a{ display:inline-flex; align-items:center; min-height:32px; font-size:12.5px; color:var(--ct); text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; }
 .evd-m a:focus-visible{ outline:2px solid rgb(var(--c)); outline-offset:1px; }
 .evd-r.rm{ align-items:start; } .evd-r.rm > i{ padding-top:5px; }
 .rm-c{ display:flex; flex-wrap:wrap; gap:5px; }
@@ -510,13 +532,13 @@ const NCC_CSS_OV = `
 .evd .rm-c.auto button[aria-pressed=true]{ border-style:dashed; box-shadow:none; }
 .evd .rm button:focus-visible{ outline:2px solid rgb(var(--c)); outline-offset:1px; }
 .rm-n{ margin-top:6px; font-size:11px; color:var(--note); } .rm-n .ko{ color:rgb(var(--ncc-red)); }
-.evd .rm-n button{ font:inherit; color:rgb(var(--c)); background:none; border:0; padding:4px 0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+.evd .rm-n button{ font:inherit; color:var(--ct); background:none; border:0; padding:4px 0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
 .evd-ro{ margin-top:8px; font-size:10.5px; color:var(--note); }
 .evd-err{ margin-top:8px; font-size:10.5px; color:rgb(var(--ncc-red)); }
 .evd-f{ display:flex; gap:8px; margin-top:10px; }
 .evd-f button{ font:500 10px var(--f-disp); letter-spacing:.1em; text-transform:uppercase; padding:6px 12px; border-radius:7px; cursor:pointer; }
 .evd-f button:disabled{ opacity:.5; cursor:wait; }
-.evd-f .sv{ margin-left:auto; border:1px solid rgb(var(--c)); background:rgba(var(--c),.16); color:rgb(var(--c)); }
+.evd-f .sv{ margin-left:auto; border:1px solid rgb(var(--c)); background:rgba(var(--c),.16); color:var(--ct); }
 .evd-f .sv:hover{ box-shadow:0 0 10px rgba(var(--c),.5); }
 .evd-f .dl{ border:1px solid rgba(var(--ncc-red),.5); background:transparent; color:rgb(var(--ncc-red)); }
 .evd-f .dl.armed{ background:rgba(var(--ncc-red),.18); box-shadow:0 0 10px rgba(var(--ncc-red),.5); }
@@ -535,7 +557,7 @@ const NCC_CSS_OV = `
 #ntip.on{ opacity:1; transform:none; }
 #ntip::before{ content:""; position:absolute; left:5px; top:8px; bottom:8px; width:2px; border-radius:2px;
   background:rgb(var(--tc)); box-shadow:0 0 6px rgb(var(--tc)); }
-#ntip .h{ font:700 9.5px var(--f-disp); letter-spacing:.14em; text-transform:uppercase; color:rgb(var(--tc));
+#ntip .h{ font:700 9.5px var(--f-disp); letter-spacing:.14em; text-transform:uppercase; color:color-mix(in srgb, rgb(var(--tc)) 65%, var(--page-fg));
   text-shadow:0 0 6px rgba(var(--tc),.7); margin-bottom:3px; }
 #ntip .l{ color:var(--note); font-variant-numeric:tabular-nums; }
 #ntip .h + .l{ color:var(--page-fg); font-weight:500; }
@@ -564,6 +586,8 @@ function nccWaste(t){
   let h = 0; for (const ch of t) h = (h * 31 + ch.codePointAt(0)) >>> 0;
   return { i:'🗑', c:NCC_PAL[h % NCC_PAL.length] };
 }
+// concert reconnu au titre (fr/en, de, sv) ; bornes écrites à la main : \b coupe avant une lettre accentuée (« concertée »)
+const NCC_GIG = /(?:^|[^a-zà-öø-ÿ0-9_])(concerts?|konzerte?|konsert(?:en|er|erna|ene)?|festivals?)(?![a-zà-öø-ÿ0-9_])/i;
 // Life Events écrit « Sarah's Birthday (40) » / « Sarah's Anniversary (12) » / « Sarah's <libellé> » (en anglais, en dur)
 function nccLife(t){
   const m = /^(.+?)['’]s (.+?)(?: \((\d+)\))?$/.exec(t);
@@ -653,6 +677,8 @@ class NeonCalendarCard extends HTMLElement {
     this._hass = h;
     if (!this._config) return;
     if (!this._rendered) this._build();
+    // le thème est appliqué après la livraison de hass : lire ses couleurs à l'image suivante
+    if (prev && (prev.themes !== h.themes || prev.selectedTheme !== h.selectedTheme)) requestAnimationFrame(() => this._tone());
     if (!this._started) { if (this.isConnected) this._start(); return; }
     const lang = l => l && l.locale ? l.locale.language + '|' + l.locale.time_format + '|' + l.locale.first_weekday : '';
     if (!prev || lang(prev) !== lang(h) || this._watch().some(id => prev.states[id] !== h.states[id])
@@ -672,6 +698,16 @@ class NeonCalendarCard extends HTMLElement {
   getCardSize(){ return 3 + Math.ceil((this._config ? this._config.compact_days : 3) * 1.5); }
 
   /* ── cycle de vie ── */
+  _tone(){
+    if (!this.isConnected) return;   // hors page, les variables du thème sont vides
+    const fg = getComputedStyle(this).getPropertyValue('--primary-text-color').trim() || '#cfc4e8';
+    const x = document.createElement('canvas').getContext('2d', { willReadFrequently:true });
+    x.fillStyle = fg; x.fillRect(0, 0, 1, 1);
+    const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+    const dark = .2126 * r + .7152 * g + .0722 * b > 80;
+    this.toggleAttribute('data-dark', dark);
+    if (this._ov) this._ov.toggleAttribute('data-dark', dark);
+  }
   _cleanup(){
     Object.values(this._subs).forEach(s => this._unsub(s));
     this._subs = {};
@@ -705,6 +741,7 @@ class NeonCalendarCard extends HTMLElement {
   _start(){
     if (!this._config || !this._hass || !this.isConnected) return;
     this._started = true;
+    requestAnimationFrame(() => this._tone());
     this._subscribeAll();
     this._askColors();
     if (!this._tick) this._tick = setInterval(() => { this._subscribeAll(); this._schedule(); }, 30000);
@@ -938,21 +975,19 @@ class NeonCalendarCard extends HTMLElement {
         e.t = (l.k === 'b' ? '🎂 ' : l.k === 'a' ? '💍 ' : '✦ ') + l.name + (l.k === 'c' ? ' · ' + l.label : '') + (l.n ? ' · ' + L.yrs(l.n, l.k) : '');
         e.kind = 'life';
       }
+    } else if (NCC_GIG.test(e.t) && !NCC_PICTO.test(e.t)) {
+      e.t = '🎸 ' + e.t;
     }
     return e;
   }
-  _isHol(x){
-    if (x.holiday != null) return !!x.holiday;
-    const e = this._hass && this._hass.entities && this._hass.entities[x.entity];
-    return !!(e && e.platform === 'holiday');
-  }
+  _isHol(x){ return nccIsHol(this._hass, x); }
   _model(){
     const h = this._hass, now = new Date(), day0 = nccDay(now), L = this._L();
     const cals = {}, events = [], tasks = [], nav = this._at && this._nav, [w0, w1] = this._window();
     this._config.entities.forEach((x, i) => {
       const st = h.states[x.entity];
       const hol = x.entity.startsWith('calendar.') && this._isHol(x);
-      const c = nccColor(x.color) || (hol ? 'var(--ncc-dis)' : this._colors[x.entity] || NCC_PAL[i % NCC_PAL.length]);
+      const c = nccCalColor(x, i, hol, this._colors[x.entity]);
       cals[x.entity] = { name:x.name || (st && st.attributes.friendly_name) || x.entity, c, hol };
       if (x.entity.startsWith('calendar.')) {
         const kind = this._kind(x);
@@ -1135,7 +1170,7 @@ class NeonCalendarCard extends HTMLElement {
     if (pw != null && P.ambient) {
       // 0 = calme (cyan), 1 = conso au seuil haut (rouge)
       const k = Math.max(0, Math.min(1, (pw - P.power_low) / (P.power_high - P.power_low)));
-      const tint = 'color-mix(in oklab, rgb(var(--ncc-red)) ' + Math.round(k * 100) + '%, rgb(var(--ncc-cy)))';
+      const tint = 'color-mix(in oklab, rgb(var(--ncc-red)) ' + Math.round(k * 100) + '%, var(--cy-t))';
       v += ';--amb-t:' + tint + ';--amb-g:color-mix(in oklab, ' + tint + ' ' + Math.round(P.ambient * 55) + '%, transparent);--amb-r:' + (P.ambient * 26).toFixed(1) + 'px';
     }
     if (P.grain) v += ';--grain:' + P.grain;
@@ -1531,6 +1566,7 @@ class NeonCalendarCard extends HTMLElement {
     tip.id = 'ntip'; tip.setAttribute('role', 'tooltip');
     sr.append(st, pop, evd, tip);
     this._bind(sr);
+    ov.toggleAttribute('data-dark', this.hasAttribute('data-dark'));
     document.body.appendChild(ov);
     this._ov = ov; this._ovRoot = sr; this._popEl = pop; this._tip = tip; this._evdEl = evd;
   }
@@ -2297,6 +2333,33 @@ class NeonCalendarCardEditor extends HTMLElement {
     this._hass = h;
     if (this._built) { this._fillLists(); this._refreshRows(); }
   }
+  // couleur choisie dans HA (registre d'entités), pour les calendriers sans couleur dans la card
+  _askColors(){
+    if (!this._hass || !this._hass.callWS) return;
+    this._reg = this._reg || {};
+    this._config.entities.forEach((_, i) => {
+      const x = this._ent(i), id = String(x.entity || '');
+      if (!id.startsWith('calendar.') || x.color || id in this._reg) return;
+      this._reg[id] = null;
+      this._hass.callWS({ type:'config/entity_registry/get', entity_id:id }).then(r => {
+        const c = r && r.options && r.options.calendar && nccColor(r.options.calendar.color);
+        if (c) { this._reg[id] = c; this._refreshRows(); }
+      }).catch(() => {});
+    });
+  }
+  _swatch(x, i){
+    const id = String(x.entity || '');
+    if (!id) return 'none';
+    return 'rgb(' + nccCalColor(x, i, id.startsWith('calendar.') && nccIsHol(this._hass, x), this._reg && this._reg[id]) + ')';
+  }
+  // le sélecteur de la ligne ouverte part de la couleur réellement affichée
+  _paintPick(){
+    const p = this.querySelector('.det input[data-e=pick]');
+    if (!p || p === this.getRootNode().activeElement) return;
+    const sw = this.querySelector('.row[data-i="' + p.closest('.det').dataset.i + '"] .sw');
+    const m = sw && /^rgb\((\d+), (\d+), (\d+)\)/.exec(getComputedStyle(sw).backgroundColor);
+    if (m) p.value = '#' + m.slice(1).map(v => (+v).toString(16).padStart(2, '0')).join('');
+  }
   setConfig(c){
     const cfg = Object.assign({}, c || {});
     cfg.entities = Array.isArray(cfg.entities) ? cfg.entities.slice() : [];
@@ -2331,7 +2394,7 @@ class NeonCalendarCardEditor extends HTMLElement {
     const rng = A => A.map(([k, lo, hi, st]) => '<label class="f r"><span>' + nccEsc(T[k]) + '</span><input type="range" data-k="' + k + '" min="' + lo + '" max="' + hi + '" step="' + st + '">' +
       '<input type="number" data-k="' + k + '" min="' + lo + '" max="' + hi + '" step="' + st + '"></label>').join('');
     this.innerHTML = '<style>' +
-      tag + '{ display:block; }' +
+      tag + '{ display:block; ' + NCC_VARS + ' }' +
       tag + ' .w{ display:flex; flex-direction:column; gap:10px; }' +
       tag + ' .f{ display:flex; align-items:center; gap:8px; font-size:13px; }' +
       tag + ' .f > span{ flex:0 0 42%; color:var(--secondary-text-color); }' +
@@ -2410,8 +2473,8 @@ class NeonCalendarCardEditor extends HTMLElement {
     return x.name || (st && st.attributes.friendly_name) || x.entity || '—';
   }
   _rowHTML(i){
-    const T = this._t(), x = this._ent(i), n = this._config.entities.length, c = nccColor(x.color);
-    let h = '<div class="row" data-i="' + i + '"><span class="sw" style="background:' + (c ? 'rgb(' + c + ')' : 'none') + '"></span>' +
+    const T = this._t(), x = this._ent(i), n = this._config.entities.length;
+    let h = '<div class="row" data-i="' + i + '"><span class="sw" style="background:' + nccEsc(this._swatch(x, i)) + '"></span>' +
       '<span class="nm">' + nccEsc(this._label(x)) + '<small>' + nccEsc(x.entity || '') + '</small></span>' +
       '<button type="button" data-a="up" title="' + nccEsc(T.up) + '"' + (i ? '' : ' disabled') + '>↑</button>' +
       '<button type="button" data-a="down" title="' + nccEsc(T.down) + '"' + (i < n - 1 ? '' : ' disabled') + '>↓</button>' +
@@ -2434,14 +2497,16 @@ class NeonCalendarCardEditor extends HTMLElement {
     const box = this.querySelector('.list'); if (!box) return;
     const n = this._config.entities.length;
     box.innerHTML = n ? this._config.entities.map((x, i) => this._rowHTML(i)).join('') : '<div class="muted">' + nccEsc(this._t().empty) + '</div>';
+    this._askColors(); this._paintPick();
   }
   // noms et pastilles des lignes fermées mis à jour sans toucher aux champs ouverts
   _refreshRows(){
     this.querySelectorAll('.row').forEach(r => {
       const x = this._ent(+r.dataset.i), nm = r.querySelector('.nm');
       if (nm) { const h = nccEsc(this._label(x)) + '<small>' + nccEsc(x.entity || '') + '</small>'; if (nm.innerHTML !== h) nm.innerHTML = h; }
-      const c = nccColor(x.color), sw = r.querySelector('.sw'); if (sw) sw.style.background = c ? 'rgb(' + c + ')' : 'none';
+      const sw = r.querySelector('.sw'); if (sw) sw.style.background = this._swatch(x, +r.dataset.i);
     });
+    this._askColors(); this._paintPick();
   }
   _syncValues(){
     const act = this.getRootNode().activeElement, c = this._config;
@@ -2472,7 +2537,12 @@ class NeonCalendarCardEditor extends HTMLElement {
     if (el.dataset.s != null) { if (commit) this._onStk(); return; }
     if (el.dataset.e) {
       const d = el.closest('.det'); if (!d) return;
-      if (el.dataset.e === 'pick') { const t = d.querySelector('input[data-e=color]'); if (t) t.value = el.value; if (!commit) return; }
+      if (el.dataset.e === 'pick') {
+        const t = d.querySelector('input[data-e=color]'); if (t) t.value = el.value;
+        // le sélecteur natif n'émet pas toujours change : input suffit, regroupé pendant le glissement
+        clearTimeout(this._pickT);
+        if (!commit) { this._pickT = setTimeout(() => this._onField({ target:t }, true), 150); return; }
+      }
       else if (!commit) return;
       const i = +d.dataset.i, x = this._ent(i), k = el.dataset.e === 'pick' ? 'color' : el.dataset.e;
       let v = k === 'color' ? d.querySelector('input[data-e=color]').value.trim() : el.value.trim();
